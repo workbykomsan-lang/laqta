@@ -320,7 +320,53 @@ function startChat(text, clear = true){
   state.asked.mood = true;
 }
 
+/* رسالة طويلة = سكريبت كامل + طلب. بنفصلهم ونبني مواصفات جديدة. */
+const REQUEST_START = /^(عايز|عاوز|عايزة|خلي|خلّي|خلى|اعمل|اعملي|ابني|ابنِ|حول|حوّل|محتاج|عندي|اريد|أريد|خليها|خليه)/;
+
+function splitScriptAndRequest(text){
+  // نقسّم على الأسطر ونهايات الجمل، عشان الطلب ممكن يبقى في نفس السطر
+  const lines = String(text).replace(/\r/g, '')
+    .split(/\n+|(?<=[.!؟?])\s+/)
+    .map(x => x.trim()).filter(Boolean);
+  if (lines.length < 2) return { script: String(text).trim(), brief: '' };
+  const req = [];
+  const body = [];
+  lines.forEach(l => { (REQUEST_START.test(l) ? req : body).push(l); });
+  if (!req.length || !body.length) return { script: String(text).trim(), brief: '' };
+  return { script: body.join('\n'), brief: req.join(' ') };
+}
+
+async function scriptAndRequest(text){
+  const { script, brief } = splitScriptAndRequest(text);
+  const b = bubble('بقرا السكريبت كله وأعملك مواصفات جديدة…');
+  try {
+    const res = await analyzeWithModel(script, { pace: state.pace, mood: state.mood });
+    b.remove();
+    state.spec = res.spec;
+    if (brief) {
+      if ($('brief')) $('brief').value = brief;
+      state.spec = applyBrief(state.spec);
+    }
+    state.voice = null; state.voiceSegs = null; state.voiceStale = false; state.specBase = null;
+    renderSpec(); saveLast();
+    $('script').value = script; estDur();
+    bubble('جاهز: ' + state.spec.scenes.length + ' مشهد، والريل حوالي ' + Math.round(state.spec.meta.duration) + ' ثانية.');
+    chips(['جريء', 'هادي', 'حماسي', 'المدة 20 ثانية']);
+    if ($('voice-on') && $('voice-on').checked) makeVoice(true);
+    return true;
+  } catch (e) {
+    b.remove();
+    bubble('الخدمة مش متاحة دلوقتي، هبنيها بالطريقة العادية.');
+    return false;
+  }
+}
+
 function send(text){
+  if (words(text).length >= 12) { scriptAndRequest(text).then(ok => { if (!ok && state.spec) sendShort(text); }); return; }
+  sendShort(text);
+}
+
+function sendShort(text){
   if (!state.spec) return;
   bubble(text, 'u');
   const res = applyCommand(state.spec, text, { pace: state.pace });
