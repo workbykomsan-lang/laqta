@@ -43,7 +43,7 @@ p{margin:0 0 12px}
 
 /* steps */
 .steps{
-  display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:8px;
   max-width:var(--max);margin:6px auto 14px;padding:0 14px;
   position:sticky;top:0;z-index:20;
   background:linear-gradient(180deg,var(--green) 70%,transparent);
@@ -195,3 +195,19 @@ input,select,textarea{max-width:100%}
 /* مساحة للكيبورد مفتوح */
 #chat-input,#script{scroll-margin-bottom:120px}
 .chat{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+/* ───────── تبسيط ───────── */
+.btn.big{display:flex;width:100%;min-height:56px;font-size:18px;font-weight:700;margin:18px 0 10px;border-radius:18px}
+.btn.wide{display:flex;width:100%;justify-content:center;margin:0 0 10px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{flex:1 1 30%;min-height:52px;border-radius:16px;border:1px solid var(--line);
+  background:rgba(255,255,255,.05);color:var(--cream);font:600 16px Changa,sans-serif;cursor:pointer}
+.chip.is-on{background:var(--yellow);color:var(--green);border-color:var(--yellow);font-weight:700}
+details.adv{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:rgba(0,0,0,.14);margin:14px 0}
+details.adv>summary{cursor:pointer;font-size:14px;color:var(--yellow);font-weight:600}
+details.adv[open]>summary{margin-bottom:10px}
+details.adv .field{margin-top:12px}
+#spec-json{font-family:ui-monospace,Menlo,monospace;font-size:12px;direction:ltr;text-align:left;margin-top:10px}
+.step{min-height:46px;font-size:14px}
+.step span{font-size:14px}
+@media (max-width:400px){.step{font-size:13px}.step span{font-size:13px}}
