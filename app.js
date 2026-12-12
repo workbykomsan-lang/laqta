@@ -1,15 +1,15 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122200';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612122200';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122200';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122200';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122200';
-import { probeAudio, describeAudio } from './probe.js?v=202612122200';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122200';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122200';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612122200';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122200';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122500';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612122500';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122500';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122500';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122500';
+import { probeAudio, describeAudio } from './probe.js?v=202612122500';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122500';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122500';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612122500';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122500';
 
 const $ = id => document.getElementById(id);
 
@@ -49,6 +49,7 @@ const SL = {
   async end(){
     this.init();
     if (!this.el || this.el.hidden) return;
+    if (this.el.classList.contains('is-err')) return;   // رسالة الخطأ بتفضل باينة جوه الإطار
     this.set(1);
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     this.el.classList.add('is-done');
@@ -161,6 +162,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   if (mb > 220) { if (msg) { msg.className = 'msg err'; msg.textContent = 'الفيديو كبير (' + Math.round(mb) + ' ميجا). جرّب مقطع أقصر.'; } return; }
   /* الشريط جوه إطار المعاينة: قراية الملف ← فتح الفيديو ← فك الصوت ← سمع الكلام ← القص */
   SL.start('بنقرا الفيديو من الموبايل…');
+  if (SL.el) SL.el.classList.remove('is-err');
   // نحطه كأساس للريل (من غير مواصفات مؤقتة — المواصفات بتيجي من كلامه)
   state.transcribing = true;
   state.clipFile = f;
@@ -173,6 +175,13 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       .then(r => { if (r && r.buf) { state.clipAudio = r; SL.set(0.26, 'بسمع كلامك…'); } }).catch(() => {});
     // نعرض الإطار اللي عند بداية المعاينة، مش أول إطار في الملف
     if (loaded && loaded.ok) { state.t = Math.max(state.t, 0.35); seekPreviewTo(state.t); }
+    // الملف بيتفتح بس المتصفح مش قادر يرسم فريم (HEVC مثلًا): نفس المسار الصريح
+    if (loaded && loaded.ok && state.footageBroken) {
+      const cc = await detectClipCodec(f);
+      const err = new Error((cc ? ('الفيديو ده ' + cc) : 'الفيديو ده') + '، والمتصفح ده مش قادر يعرض صورته.');
+      err.clipCodec = cc;
+      throw err;
+    }
     if (!loaded || !loaded.ok) {
       const cc = await detectClipCodec(f);
       const why = cc ? ('الفيديو ده ' + cc + '، والمتصفح ده مش قادر يقراه.') : 'المتصفح ده مش قادر يقرا الفيديو ده.';
@@ -239,7 +248,11 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     const box = $('foot-box'); if (box) box.open = true;
     if ($('footage-info')) $('footage-info').textContent = 'الفيديو مش مقروء في المتصفح: ' + (err && err.clipCodec ? err.clipCodec : 'صيغة غير مدعومة') + '.';
     state.footageBroken = true;
-    try { SL.set(1, 'المتصفح مش قادر يقرا الفيديو ده'); } catch (e) {}
+    // الرسالة جوه إطار المعاينة نفسه — مش تحت الصفحة
+    try {
+      SL.init();
+      if (SL.el) { SL.el.hidden = false; SL.el.classList.remove('is-done'); SL.el.classList.add('is-err'); SL.set(null, why); }
+    } catch (e) {}
     if (state.spec) drawAt(0.4);
   } finally {
     if (prog) prog.hidden = true;
@@ -680,7 +693,7 @@ function drawThumb(canvas, th){
       theme: themeToSpec(th.id),
       motion: { ease: 'out', inDur: .5, outDur: .35, scale: 1 },
       footage: { src: 'none', layout: 'none', zoom: 115, offsetX: 0, offsetY: 0, start: 0, scope: 'all' },
-      scenes: [{ id: 's1', t0: 0, t1: 3, type: 'hook', bg: 'grid', text: 'قالب ' + th.name + ' جاهز للنشر', kicker: 'HOOK', emphasis: [], visual: null }],
+      scenes: [{ id: 's1', t0: 0, t1: 3, type: 'hook', bg: 'grid', text: 'ابدأ مشروعك في دقيقة', kicker: 'مثال', emphasis: [], visual: null }],
     };
     const sp = base ? { ...base, theme: themeToSpec(th.id) } : demo;
     const t = base && base.scenes && base.scenes.length ? (base.scenes[0].t0 + base.scenes[0].t1) / 2 : 1.2;
@@ -1188,6 +1201,26 @@ function keywordsFrom(text, n = 5){
   for (const w of words) c.set(w, (c.get(w) || 0) + 1);
   return [...c.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, n).map(x => x[0]);
 }
+/* هاشتاجات حقيقية الناس بتدور بيها في السوق المصري، مش كلمات مقتطعة من الجملة.
+   بنختارها بحسب موضوع الكلام: موقع/مشروع، محتوى، تسويق، أو عام. */
+const TAG_SETS = [
+  { keys: ['موقع', 'سايت', 'ويب', 'صفحة', 'لاندنج', 'دومين', 'استضافة'], tags: ['#تصميم_مواقع', '#مواقع_ويب', '#مشاريع_صغيرة', '#برمجة_مواقع', '#ريادة_أعمال'] },
+  { keys: ['سعر', 'تكلفة', 'فلوس', 'ببلاش', 'مجان', 'اشتراك', 'دفع'], tags: ['#توفير_فلوس', '#مشاريع_ناشئة', '#ادارة_مشروع', '#تسويق_رقمي'] },
+  { keys: ['ريل', 'فيديو', 'محتوى', 'تصوير', 'مونتاج', 'كابشن'], tags: ['#صناعة_محتوى', '#مونتاج', '#ريلز', '#تسويق_بالمحتوى', '#سوشيال_ميديا'] },
+  { keys: ['عملاء', 'بيع', 'تسويق', 'براند', 'اعلان', 'ماركتنج'], tags: ['#تسويق_رقمي', '#زيادة_المبيعات', '#براندنج', '#سوشيال_ميديا_ماركتنج'] },
+  { keys: ['قهوة', 'مطعم', 'اكل', 'كافيه', 'حلويات'], tags: ['#مطاعم_مصر', '#كافيهات', '#اكل_بيت', '#تجارب_مصر'] },
+  { keys: ['تعليم', 'كورس', 'شرح', 'اتعلم', 'تدريب'], tags: ['#تعلم_اونلاين', '#كورسات_مجانية', '#تطوير_الذات'] },
+];
+const TAG_GENERAL = ['#مصر', '#مشاريع_صغيرة', '#صناعة_محتوى', '#ريادة_أعمال', '#تسويق_رقمي'];
+function pickTags(text){
+  const t = String(text || '');
+  const hit = TAG_SETS.filter(s => s.keys.some(k => t.includes(k)));
+  const out = [];
+  for (const h of hit) for (const tag of h.tags) if (!out.includes(tag)) out.push(tag);
+  for (const tag of TAG_GENERAL) if (out.length < 5 && !out.includes(tag)) out.push(tag);
+  return out.slice(0, 5);
+}
+
 function captionFromClip(){
   const tr = (state.transcript || '').trim();
   const scenes = (state.spec && state.spec.scenes) || [];
@@ -1207,7 +1240,7 @@ function captionFromClip(){
   const l2 = ws.length > 7 ? chunk(hook.split(' ').length, 8) : '';
   const used = hook.split(' ').length + (l2 ? l2.split(' ').length : 0);
   const l3 = ws.length > used + 2 ? chunk(used, 8) : '';
-  const tags = keywordsFrom(base, 6).map(w => '#' + w.replace(/^(ال)/, ''));
+  const tags = pickTags(base);
   const lines = [hook];
   if (l2) lines.push(l2);
   if (l3) lines.push(l3);
@@ -1316,18 +1349,33 @@ if (coverBtn) coverBtn.addEventListener('click', async () => {
     // شريط لون + العنوان
     c.fillStyle = acc; c.fillRect(64, ch * 0.63, 140, 10);
     const title = (state.spec.meta && state.spec.meta.title) || (state.spec.scenes[0] && state.spec.scenes[0].text) || 'ريل جديد';
-    const lines = String(title).split(/\s+/);
-    const head = lines.slice(0, 7).join(' ');
+    const MARGIN = 72, maxW = cw - MARGIN * 2;
     c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'top';
-    let size = 104;
-    c.font = '800 ' + size + 'px Changa, sans-serif';
-    while (c.measureText(head).width > cw - 128 && size > 52) { size -= 4; c.font = '800 ' + size + 'px Changa, sans-serif'; }
+    // بنلف العنوان على سطور وبنصغّره لحد ما يدخل جوّه الغلاف — مفيش قص عند الحرف
+    const words = String(title).split(/\s+/).filter(Boolean);
+    const layoutTitle = () => {
+      for (let size = 96; size >= 46; size -= 2) {
+        c.font = '800 ' + size + 'px Changa, sans-serif';
+        const out = []; let line = '';
+        for (const w of words) {
+          const tryLine = line ? line + ' ' + w : w;
+          if (c.measureText(tryLine).width > maxW && line) { out.push(line); line = w; }
+          else line = tryLine;
+        }
+        if (line) out.push(line);
+        if (out.length <= 3) return { size, lines: out };
+      }
+      return { size: 46, lines: [words.slice(0, 8).join(' ')] };
+    };
+    const L = layoutTitle();
+    c.font = '800 ' + L.size + 'px Changa, sans-serif';
     c.fillStyle = ink;
-    c.fillText(head, cw - 64, ch * 0.63 + 44, cw - 128);
-    c.fillStyle = hexA(ink, .72);
-    c.font = '500 34px "IBM Plex Sans Arabic", sans-serif';
-    const sub = (state.transcript || '').split(/\s+/).slice(0, 9).join(' ');
-    if (sub) c.fillText(sub, cw - 64, ch * 0.63 + 44 + size * 1.15, cw - 128);
+    let ty = ch * 0.63 + 44;
+    for (const line of L.lines) { c.fillText(line, cw - MARGIN, ty); ty += L.size * 1.12; }
+    // سطر صغير مختلف عن العنوان: دعوة بسيطة، مش تكرار
+    c.fillStyle = hexA(ink, .7);
+    c.font = '600 32px "IBM Plex Sans Arabic", sans-serif';
+    c.fillText('ريل جاهز للنشر', cw - MARGIN, ty + 10);
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     if (!blob) throw new Error('مش قادر أعمل الصورة.');
     const url = URL.createObjectURL(blob);
