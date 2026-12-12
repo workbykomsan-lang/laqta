@@ -1,7 +1,7 @@
 /* visuals.js — كل مشهد بياخد شكل يطابق كلامه:
    أيقونة ماركة حقيقية (simple-icons، CC0) أو واجهة مرسومة بالكود (شات، متصفح، موبايل، لوحة، جدول). */
 
-import { ICON_PATHS } from './icons-data.js';
+import { ICON_PATHS } from './icons-data.js?v=202612122044';
 
 export const BRANDS = {
   openai:    { label: 'ChatGPT', color: '#10A37F', aliases: /شات ?جي ?بي ?تي|شات ?جيبيتي|شات جي بي تي|جي ?بي ?تي|جى ?بى ?تى|جيبيتي|chat ?gpt|chatgpt|open ?ai|اوبن ?ايه ?اي/i },
