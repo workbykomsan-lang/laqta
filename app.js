@@ -4,7 +4,7 @@ import { parseScript, applyCommand, normalize, summarize, segment, words, VERSIO
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
-import { audioFromFile, wavBase64, MAX_SECONDS } from './transcribe.js';
+import { audioFromFile, wavBase64, MAX_SECONDS, captureFromVideoElement } from './transcribe.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -20,6 +20,7 @@ const state = {
   voice: null,          // Float32Array الكلام كامل
   voiceSegs: null,      // كل مشهد وجملته
   voiceStale: false,
+  autoExported: false,
   voiceBusy: false,
   specBase: null,       // المواصفات قبل ما نمدّدها على الكلام
 };
@@ -452,6 +453,9 @@ function applyJSON(txt){
   renderSpec(); drawAt(0);
 }
 $('spec-to-render').addEventListener('click', () => go('render'));
+const resetFrame = $('f-reset');
+if (resetFrame) resetFrame.addEventListener('click', () => { if (state.spec) setFrame(0, 0, 115); });
+
 const openSpec = $('open-spec');
 if (openSpec) openSpec.addEventListener('click', () => { renderSpec(); go('spec'); });
 const startOver = $('start-over');
@@ -482,7 +486,17 @@ function play(){
   const loop = () => {
     if (!state.playing) return;
     let t = (performance.now() - t0) / 1000;
-    if (t >= state.spec.meta.duration) { t = 0; t0 = performance.now(); if (state.video) try { state.video.currentTime = 0; } catch (e) {} }
+    if (t >= state.spec.meta.duration) {
+      const uploadMode = !!(state.video && state.spec.footage.src === 'upload');
+      if (uploadMode && !state.autoExported && !state.busy) {
+        state.autoExported = true;
+        stop();
+        drawAt(state.spec.meta.duration - 0.05);
+        setTimeout(() => { const ex = $('export'); if (ex && !ex.disabled) ex.click(); }, 400);
+        return;
+      }
+      t = 0; t0 = performance.now(); if (state.video) try { state.video.currentTime = 0; } catch (e) {}
+    }
     drawAt(t);
     raf = requestAnimationFrame(loop);
   };
@@ -494,6 +508,69 @@ function stop(){
   cancelAnimationFrame(raf);
   if (state.video) { try { state.video.pause(); } catch (e) {} }
 }
+/* تحريك الفيديو بالإصبع وتكبيره باللمس المزدوج — نفس القيم بتتخزن في المواصفات فالتصدير يطابق المعاينة */
+const pointers = new Map();
+let dragStart = null, pinchStart = null;
+
+function footageActive(){ return !!(state.video && state.spec && state.spec.footage.src === 'upload'); }
+function stageNorm(e){
+  const r = stage.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / Math.max(1, r.width), y: (e.clientY - r.top) / Math.max(1, r.height) };
+}
+function clampOff(v){ return Math.max(-0.6, Math.min(0.6, v)); }
+function setFrame(ox, oy, zoom){
+  if (!state.spec) return;
+  if (ox != null) state.spec.footage.offsetX = clampOff(ox);
+  if (oy != null) state.spec.footage.offsetY = clampOff(oy);
+  if (zoom != null) {
+    state.spec.footage.zoom = Math.max(100, Math.min(240, Math.round(zoom)));
+    if ($('f-zoom')) $('f-zoom').value = String(state.spec.footage.zoom);
+  }
+  drawAt(state.t);
+  saveLast();
+}
+function pinchDist(){
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return 0;
+  const dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
+  return Math.hypot(dx, dy);
+}
+
+stage.addEventListener('pointerdown', e => {
+  if (!footageActive()) return;
+  try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+  const p = stageNorm(e);
+  pointers.set(e.pointerId, p);
+  if (pointers.size === 1) {
+    dragStart = { x: p.x, y: p.y, ox: Number(state.spec.footage.offsetX) || 0, oy: Number(state.spec.footage.offsetY) || 0 };
+    stop();
+  } else if (pointers.size === 2) {
+    pinchStart = { d: pinchDist(), zoom: Number(state.spec.footage.zoom) || 115 };
+    dragStart = null;
+  }
+});
+stage.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const p = stageNorm(e);
+  pointers.set(e.pointerId, p);
+  if (pointers.size >= 2 && pinchStart) {
+    const d = pinchDist();
+    if (pinchStart.d > 4) setFrame(null, null, pinchStart.zoom * (d / pinchStart.d));
+    return;
+  }
+  if (dragStart) {
+    setFrame(dragStart.ox + (p.x - dragStart.x), dragStart.oy + (p.y - dragStart.y), null);
+  }
+});
+function endPointer(e){
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchStart = null;
+  if (pointers.size === 0) dragStart = null;
+}
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+stage.addEventListener('pointerleave', endPointer);
+
 $('play').addEventListener('click', play);
 $('scrub').addEventListener('input', e => {
   stop();
@@ -504,6 +581,23 @@ $('scrub').addEventListener('input', e => {
 });
 
 /* ───────── فيديو المستخدم ───────── */
+/* في وضع الفيديو الصوت بييجي من الفيديو نفسه، فمفتاح صوت الموقع بيتقفل */
+function lockVoiceForUpload(on){
+  const sw = $('voice-on');
+  const msg = $('voice-msg');
+  const note = $('voice-note');
+  if (on) {
+    if (sw) { sw.checked = false; sw.disabled = true; }
+    if (msg) msg.textContent = 'الصوت هنا من الفيديو نفسه، فصوت الموقع مقفول.';
+    if (note) note.textContent = 'الريل هينزل بصوت الفيديو زي ما هو.';
+    state.voice = null; state.voiceSegs = null; state.voiceStale = false;
+  } else {
+    if (sw) sw.disabled = false;
+    if (msg) msg.textContent = '';
+    noteVoice();
+  }
+}
+
 /* هل فيه إطار حقيقي نقدر نرسمه؟ (بعض المتصفحات بتقول أبعاد وبترسم فراغ) */
 function videoHasFrame(v){
   if (!v || !v.videoWidth || !v.videoHeight || v.readyState < 2) return false;
@@ -535,6 +629,7 @@ $('footage').addEventListener('change', async e => {
       v.currentTime = Math.min(0.1, (v.duration || 1) / 2);
     } catch (e) {}
     await new Promise(r => setTimeout(r, 250));
+    lockVoiceForUpload(true);
     const ok = videoHasFrame(v);
     $('footage-info').textContent += ok ? ' — ظاهر ورا الكلام ✓' : ' — المتصفح مش قادر يعرض الفيديو ده، جرّب MP4.';
     drawAt(state.t);
@@ -613,7 +708,15 @@ $('export').addEventListener('click', async () => {
     if (state.video) { try { state.video.pause(); } catch (e) {} }
 
     let audio = null;
-    if (voiceOn && voiceOn.checked && state.spec) {
+    const uploadMode = !!(state.video && state.spec && state.spec.footage.src === 'upload');
+    if (uploadMode) {
+      $('export-msg').textContent = 'بسجّل صوت الفيديو…';
+      try {
+        const cap = await captureFromVideoElement(state.video, p => { $('bar').style.width = Math.round(p * 100) + '%'; }, state.spec.footage.start || 0);
+        if (cap && cap.pcm && cap.pcm.length) audio = await encodeTrack(cap.pcm, cap.sr);
+        if (!audio) $('export-msg').textContent = 'الفيديو مفيهوش صوت، الريل هينزل صامت.';
+      } catch (e) {}
+    } else if (voiceOn && voiceOn.checked && state.spec) {
       while (state.voiceBusy) {
         $('export-msg').textContent = 'بستنى الصوت يخلص…';
         await new Promise(r => setTimeout(r, 400));
