@@ -3,7 +3,7 @@
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION } from './spec.js';
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
-import { analyzeWithModel, getConfig, saveConfig, clearConfig, hasToken, DEFAULT_ENDPOINT } from './llm.js';
+import { analyzeWithModel, getConfig, saveConfig, clearConfig, hasToken, testConnection, validateSpec, DEFAULT_ENDPOINT } from './llm.js';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -206,8 +206,11 @@ $('load-spec').addEventListener('change', e => {
 $('apply-json').addEventListener('click', () => { try { applyJSON($('spec-json').value); $('json-msg').textContent = 'اتطبّق ✓'; } catch (e) { $('json-msg').textContent = 'JSON غلط: ' + e.message; } });
 function applyJSON(txt){
   const o = JSON.parse(txt);
-  state.spec = normalize(o);
-  if (state.video) state.spec.footage.src = 'upload';
+  if (!o || typeof o !== 'object') throw new Error('الملف مش كائن JSON');
+  if (!Array.isArray(o.scenes) || !o.scenes.length) throw new Error('مفيش مشاهد — لازم scenes فيها مشهد واحد على الأقل');
+  const spec = validateSpec(o);           // نفس التحقق اللي بيعدّي عليه رد الموديل
+  if (state.video) spec.footage.src = 'upload';
+  state.spec = spec;
   renderSpec(); drawAt(0);
 }
 $('spec-to-render').addEventListener('click', () => go('render'));
@@ -309,6 +312,19 @@ $('clear-key').addEventListener('click', () => {
   $('token').value = '';
   $('endpoint').value = DEFAULT_ENDPOINT;
   syncSettingsUI();
+});
+$('test-key').addEventListener('click', async () => {
+  const cfg = getConfig();
+  if (!cfg.token) { $('key-msg').textContent = 'احفظ التوكن الأول'; $('key-msg').className = 'msg err'; return; }
+  $('key-msg').className = 'msg';
+  $('key-msg').textContent = 'بختبر الاتصال…';
+  try {
+    const r = await testConnection();
+    $('key-msg').textContent = 'الخدمة شغّالة' + (r.model ? ' (' + r.model + ')' : '');
+  } catch (e) {
+    $('key-msg').textContent = e.message;
+    $('key-msg').className = 'msg err';
+  }
 });
 $('model-again').addEventListener('click', () => {
   if (!state.spec) return toastChat('اكتب السكريبت الأول');
