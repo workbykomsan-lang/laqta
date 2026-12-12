@@ -5,7 +5,7 @@
 
 export const WIN = 0.02;
 
-export function analyzeSilences(pcm, sr, opts = {}){
+export function analyzeSilences(pcm, sr, opts = {}, onProgress){
   const minPause = Math.max(0.3, Number(opts.minPause) || 0.7);   // أقصر سكوت يستاهل القص
   const keep = Math.max(0, Math.min(0.5, Number(opts.keep == null ? 0.15 : opts.keep)));
   const thresh = Number(opts.thresh) || 0.012;                     // مستوى السكوت
@@ -13,6 +13,7 @@ export function analyzeSilences(pcm, sr, opts = {}){
   const n = Math.floor(pcm.length / win);
   const rms = new Float32Array(n);
   for (let i = 0; i < n; i++) {
+    if (onProgress && (i & 63) === 0) onProgress(i / Math.max(1, n));
     let s = 0;
     const o = i * win;
     for (let j = 0; j < win; j++) { const v = pcm[o + j]; s += v * v; }
