@@ -245,3 +245,11 @@ details.adv .field{margin-top:12px}
 .secbtn{flex:1;padding:12px 10px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);
   color:var(--cream);font-size:15px;font-weight:700;font-family:inherit;cursor:pointer}
 .secbtn.is-on{background:var(--yellow);color:var(--green);border-color:var(--yellow)}
+
+/* الإطار: تحريك مباشر بالإصبع من غير سكرول */
+#stage{touch-action:pan-y}
+body.framing #stage{touch-action:none}
+#frame-tools{justify-content:space-between;align-items:center}
+#frame-tools .hint{font-size:13px;color:var(--cream-dim);margin:0}
+
+[hidden]{display:none !important}
