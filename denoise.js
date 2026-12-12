@@ -38,7 +38,7 @@ function highpass(x, sr, fc = 85) {
 }
 
 /* strength: 1 = متوازن، 1.5 = أقوى، 0.6 = لطيف */
-export function denoise(pcm, sr, strength = 1) {
+export function denoise(pcm, sr, strength = 1, onProgress) {
   if (pcm.length > sr * 120) pcm = pcm.subarray(0, sr * 120);   // سقف دقيقتين
   const N = 1024, HOP = 256;
   const win = new Float32Array(N);
@@ -50,6 +50,7 @@ export function denoise(pcm, sr, strength = 1) {
   const mags = [];
   const phases = [];
   for (let f = 0; f < frames; f++) {
+    if (onProgress && f % 40 === 0) onProgress(0.45 * f / frames);
     const re = new Float32Array(N), im = new Float32Array(N);
     const off = f * HOP;
     for (let i = 0; i < N; i++) re[i] = (pcm[off + i] || 0) * win[i];
