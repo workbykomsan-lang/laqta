@@ -209,6 +209,8 @@ function toastChat(t){ bubble(t, 'a'); }
 /* رسالة قصيرة للمستخدم بدل نص المزوّد الخام */
 function plainVoiceError(e){
   const raw = String((e && e.message) || '');
+  // رسالة الـ Worker بالعربي أصلاً (حد الجهاز / حد الموقع) بنسيبها زي ما هي
+  if (/[\u0600-\u06FF]/.test(raw) && raw.length < 100 && /حد|جرّب|مش/.test(raw)) return raw;
   if (/429|quota|rate limit|RESOURCE_EXHAUSTED/i.test(raw)) return 'الصوت مش متاح دلوقتي (خلص حد الصوت النهاردة).';
   if (/502|503|504|network|شبكة|fetch/i.test(raw)) return 'الصوت مش راضي يتعمل دلوقتي (مشكلة اتصال).';
   if (/حد/i.test(raw)) return raw.slice(0, 90);
@@ -433,17 +435,39 @@ $('scrub').addEventListener('input', e => {
 });
 
 /* ───────── فيديو المستخدم ───────── */
+/* هل فيه إطار حقيقي نقدر نرسمه؟ (بعض المتصفحات بتقول أبعاد وبترسم فراغ) */
+function videoHasFrame(v){
+  if (!v || !v.videoWidth || !v.videoHeight || v.readyState < 2) return false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 8; c.height = 8;
+    const x = c.getContext('2d');
+    x.drawImage(v, 0, 0, 8, 8);
+    const d = x.getImageData(0, 0, 8, 8).data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 8) return true;
+    return false;
+  } catch (e) { return false; }
+}
+
 $('footage').addEventListener('change', async e => {
   const f = e.target.files[0];
   if (!f) return;
   const url = URL.createObjectURL(f);
   const v = document.createElement('video');
   v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
-  v.addEventListener('loadedmetadata', () => {
+  v.addEventListener('loadedmetadata', async () => {
     state.video = v;
     if (state.spec) state.spec.footage.src = 'upload';
     $('footage-info').textContent = `تحمّل: ${f.name} — ${v.videoWidth}×${v.videoHeight}، ${v.duration.toFixed(1)} ث.`;
     $('footage-controls').hidden = false;
+    // على الموبايل الإطار الأول مش بيبقى جاهز قبل ما الفيديو يتشغّل لحظة
+    try {
+      await v.play(); await new Promise(r => setTimeout(r, 160)); v.pause();
+      v.currentTime = Math.min(0.1, (v.duration || 1) / 2);
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 250));
+    const ok = videoHasFrame(v);
+    $('footage-info').textContent += ok ? ' — ظاهر ورا الكلام ✓' : ' — المتصفح مش قادر يعرض الفيديو ده، جرّب MP4.';
     drawAt(state.t);
   });
   v.addEventListener('error', () => { $('footage-info').textContent = 'المتصفح مش قادر يقرا الفيديو ده — جرّب MP4 (H.264).'; });
@@ -511,6 +535,12 @@ $('export').addEventListener('click', async () => {
   $('export-out').innerHTML = '';
   try {
     await ensureFonts();
+    if (state.video && state.spec && state.spec.footage.src === 'upload') {
+      if (!videoHasFrame(state.video)) {
+        $('export-msg').className = 'msg err';
+        $('export-msg').textContent = 'الفيديو اللي رفعته مش ظاهر في المتصفح، فالريل هينزل من غير فيديو. جرّب MP4 (H.264) أو ارفعه تاني.';
+      }
+    }
     if (state.video) { try { state.video.pause(); } catch (e) {} }
 
     let audio = null;
