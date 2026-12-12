@@ -7,6 +7,7 @@ import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio }
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js';
 import { probeAudio, describeAudio } from './probe.js';
 import { analyzeSilences, cutPcm, remapTime } from './silence.js';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -52,7 +53,7 @@ function go(step){
   if (step === 'render') {
     // عند الثانية صفر مفيش حاجة مرسومة (المشهد بيدخل بحركة)، فنبدأ من أول لحظة فيها صورة
     if (state.t < 0.35) state.t = 0.35;
-    ensureFonts().then(() => drawAt(state.t));
+    ensureFonts().then(() => { renderTemplates(); drawAt(state.t); });
   }
 }
 document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
@@ -226,7 +227,7 @@ const LS_LAST = 'laqta.last.v1';
 
 function saveLast(){
   try {
-    localStorage.setItem(LS_LAST, JSON.stringify({ script: $('script').value, spec: state.spec || null, at: Date.now() }));
+    localStorage.setItem(LS_LAST, JSON.stringify({ script: $('script').value, spec: state.spec || null, themeId: state.themeId || 'laqta', at: Date.now() }));
   } catch (e) {}
 }
 
@@ -527,7 +528,66 @@ $('chat-to-render').addEventListener('click', () => { renderSpec(); go('render')
 const TYPES = { hook: 'هوك', line: 'سطر', list: 'قائمة', stat: 'رقم', quote: 'اقتباس', cta: 'CTA' };
 const BGS = { grid: 'شبكة', dots: 'نقط', rays: 'أشعة', solid: 'سادة' };
 
+/* القالب المختار بيفضل مع كل تحديث للمواصفات وللتصدير */
+function applyTheme(){
+  if (!state.spec) return;
+  state.spec.theme = themeToSpec(state.themeId || 'laqta');
+}
+
+/* شريط القوالب: مصغّرات حقيقية من نفس الرسم */
+function renderTemplates(){
+  const strip = $('tpl-strip');
+  if (!strip) return;
+  strip.innerHTML = '';
+  for (const id of THEME_ORDER) {
+    const th = themeById(id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tpl' + ((state.themeId || 'laqta') === id ? ' is-on' : '');
+    btn.dataset.theme = id;
+    const c = document.createElement('canvas');
+    c.width = 156; c.height = 277;
+    btn.appendChild(c);
+    const lab = document.createElement('span');
+    lab.textContent = th.name;
+    btn.appendChild(lab);
+    btn.addEventListener('click', () => {
+      state.themeId = id;
+      applyTheme();
+      strip.querySelectorAll('.tpl').forEach(x => x.classList.toggle('is-on', x.dataset.theme === id));
+      renderSpec();
+      drawAt(state.t);
+      saveLast();
+    });
+    strip.appendChild(btn);
+    drawThumb(c, th);
+  }
+}
+
+function drawThumb(canvas, th){
+  try {
+    const off = document.createElement('canvas');
+    off.width = 1080; off.height = 1920;
+    const octx = off.getContext('2d');
+    const base = state.spec ? JSON.parse(JSON.stringify(state.spec)) : null;
+    const demo = {
+      version: '1', meta: { duration: 3, fps: 30, title: '' },
+      theme: themeToSpec(th.id),
+      motion: { ease: 'out', inDur: .5, outDur: .35, scale: 1 },
+      footage: { src: 'none', layout: 'none', zoom: 115, offsetX: 0, offsetY: 0, start: 0, scope: 'all' },
+      scenes: [{ id: 's1', t0: 0, t1: 3, type: 'hook', bg: 'grid', text: 'قالب ' + th.name + ' جاهز للنشر', kicker: 'HOOK', emphasis: [], visual: null }],
+    };
+    const sp = base ? { ...base, theme: themeToSpec(th.id) } : demo;
+    const t = base && base.scenes && base.scenes.length ? (base.scenes[0].t0 + base.scenes[0].t1) / 2 : 1.2;
+    drawFrame(octx, sp, t, {});
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
+  } catch (e) {}
+}
+
 function renderSpec(){
+  applyTheme();
   if (!state.spec) return;
   const s = state.spec;
   const box = $('specsum');
@@ -1153,6 +1213,7 @@ $('export').addEventListener('click', async () => {
     }
   } catch (e) {}
   fontsReady = true;
+  try { state.themeId = (JSON.parse(localStorage.getItem(LS_LAST) || '{}').themeId) || 'laqta'; } catch (e) { state.themeId = 'laqta'; }
   estDur();
   deviceId();
   if (!supportsWebCodecs() && $('render-lead')) {
@@ -1163,4 +1224,4 @@ $('export').addEventListener('click', async () => {
   if (!state.spec && !$('script').value) { /* المستخدم يكتب */ }
 })();
 
-window.LAQTA = { state, parseScript, applyCommand, normalize, drawAt, go, exportPNG };
+window.LAQTA = { state, parseScript, applyCommand, normalize, drawAt, go, exportPNG, renderTemplates };
