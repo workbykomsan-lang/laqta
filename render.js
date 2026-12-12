@@ -2,6 +2,7 @@
    مفيش Math.random ولا Date.now ولا أي حالة خارجية: نفس t = نفس البكسل. */
 
 import { FONTS } from './spec.js';
+import { drawVisual, pickVisual } from './visuals.js';
 
 export const W = 1080, H = 1920;
 
@@ -211,6 +212,15 @@ function drawScene(ctx, sc, spec, t, assets){
   if (layout === 'top')    box = { x: 84, y: 900, w: W - 168, h: 760 };
   if (layout === 'full')   box = { x: 84, y: 620, w: W - 168, h: 700 };
   if (layout === 'circle') box = { x: 84, y: 820, w: W - 168, h: 800 };
+
+  // شكل المشهد: أيقونة ماركة أو واجهة مرسومة، والنص بيتزح تحته
+  const vis = sc.visual === null ? null : (sc.visual || pickVisual(sc.text));
+  let visH = 0;
+  if (vis) {
+    const vp = clamp(lt / Math.max(0.18, mo.inDur * 0.9));
+    visH = drawVisual(ctx, vis, { x: box.x, y: box.y - 30, w: box.w }, th, vp);
+    box = { ...box, y: box.y + visH * 0.92, h: Math.max(300, box.h - visH * 0.92) };
+  }
 
   const e = ease(mo.ease, inP);
   const slide = (1 - e) * 46 * (mo.scale >= 1 ? 1 : -1);
