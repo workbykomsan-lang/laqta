@@ -375,15 +375,30 @@ const DESIGNS = {
     const y = H * 0.58 - stripH / 2;
     ctx.save();
     ctx.fillStyle = th.accent; ctx.fillRect(0, y, W, stripH);
+    ctx.save();
     ctx.beginPath(); ctx.rect(0, y, W, stripH); ctx.clip();
     setFont(ctx, 104, 800, FONTS.display);
     ctx.direction = 'rtl'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
     const text = words.join(' • ') + ' • ';
     const tw = ctx.measureText(text).width;
-    const speed = 240;                                   // بكسل في الثانية
-    const shift = (t * speed) % tw;
     ctx.fillStyle = th.bg;
-    for (let k = 0; k < 3; k++) ctx.fillText(text, W + tw * k - shift, y + stripH / 2);
+    if (tw <= W - 120) {
+      // لو الجملة بتدخل، بتقف في النص — مفيش كلمة مقصوصة خالص
+      ctx.textAlign = 'center';
+      ctx.fillText(words.join(' • '), W / 2, y + stripH / 2);
+    } else {
+      const speed = 260;
+      const shift = (Math.max(0, lt) * speed) % tw;   // كل مشهد يبدأ والنص في أوله
+      for (let k = 0; k < 3; k++) ctx.fillText(text, W + tw * k - shift, y + stripH / 2);
+      // تلاشي على الطرفين بلون الشريط نفسه: النص بيغيب بهدوء مش بيتقطع
+      const FADE = 150;
+      const gL = ctx.createLinearGradient(0, 0, FADE, 0);
+      gL.addColorStop(0, th.accent); gL.addColorStop(1, hexA(th.accent, 0));
+      ctx.fillStyle = gL; ctx.fillRect(0, y, FADE, stripH);
+      const gR = ctx.createLinearGradient(W, 0, W - FADE, 0);
+      gR.addColorStop(0, th.accent); gR.addColorStop(1, hexA(th.accent, 0));
+      ctx.fillStyle = gR; ctx.fillRect(W - FADE, y, FADE, stripH);
+    }
     ctx.restore();
     const box = { x: 96, y: H * 0.66, w: W - 192, h: 520 };
     const f2 = fit(ctx, cut.rest || sc.text, [], box, { maxSize: 56, minSize: 30, weight: 600, family: FONTS.text, lineH: 1.45 });
@@ -392,6 +407,100 @@ const DESIGNS = {
     drawLines(ctx, f2, W / 2, box.y + 120, hexA(th.ink, .86), th.accent);
     ctx.restore();
     accentBar(ctx, W / 2 - 70, box.y + 40, 140, 8, th.accent, (lt - .2) / .5);
+  },
+
+  /* ── حركة: نوع بس، كلمات بتكبر وتصغر، والفيديو شقّ رأسي بيفتح ── */
+  kinetic(ctx, spec, t, assets, sc){
+    const th = spec.theme;
+    const { lt } = sceneAlpha(sc, t, spec.motion);
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    const i = (spec.scenes || []).indexOf(sc);
+    const open = ease('inOut', clamp((lt - .05) / .55));
+    const hasFoot = assets.video && spec.footage && spec.footage.src === 'upload';
+    if (hasFoot && open > 0.01) {
+      const sw = 520 * open, sx = W / 2 - sw / 2;
+      ctx.save(); ctx.beginPath(); ctx.rect(sx, 0, sw, H * 0.62); ctx.clip();
+      dFoot(ctx, spec, t, assets, sc, { x: sx, y: 0, w: sw, h: H * 0.62, r: 0 });
+      ctx.fillStyle = hexA(th.accent, .22); ctx.fillRect(sx, 0, sw, H * 0.62);
+      ctx.restore();
+    }
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const box = { x: 80, y: H * 0.66, w: W - 160, h: 520 };
+    const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 128, minSize: 54, weight: 800, family: FONTS.display, lineH: 1.1 });
+    const zoom = 1 + 0.06 * (1 - ease('outExpo', clamp(lt / .5)));   // الكلمة بتستقر من كبير
+    const cy = box.y + box.h / 2;
+    ctx.save();
+    ctx.translate(W / 2, cy); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -cy);
+    drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    ctx.restore();
+    accentBar(ctx, W / 2 - 100, cy + f1.lines.length * f1.size * 0.62 + 34, 200, 8, th.accent, (lt - .18) / .5);
+    ctx.save(); ctx.direction = 'ltr'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    setFont(ctx, 24, 700, FONTS.text); ctx.fillStyle = hexA(th.ink, .5);
+    ctx.fillText(String(i + 1).padStart(2, '0') + ' / ' + String((spec.scenes || []).length).padStart(2, '0'), W - 80, 84);
+    ctx.restore();
+  },
+
+  /* ── شبكة: سويسري، بلوك أكسنت كبير، أرقام، والفيديو مستطيل صلب ── */
+  swiss(ctx, spec, t, assets, sc){
+    const th = spec.theme;
+    const { lt } = sceneAlpha(sc, t, spec.motion);
+    const i = (spec.scenes || []).indexOf(sc);
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    const bp = ease('outExpo', clamp((lt - .05) / .6));
+    ctx.fillStyle = th.accent;
+    ctx.fillRect(0, 0, W, 26 + 300 * bp);                       // شريط علوي بيتفتح
+    ctx.save(); ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    setFont(ctx, 150, 800, FONTS.display); ctx.fillStyle = th.bg;
+    ctx.globalAlpha = clamp(bp);
+    ctx.fillText(String(i + 1).padStart(2, '0'), 72, 40);
+    ctx.restore();
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const box = { x: 72, y: 360, w: W - 144, h: 620 };
+    const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 110, minSize: 48, weight: 700, family: FONTS.display, lineH: 1.16 });
+    drawLines(ctx, f1, W / 2, box.y + box.h / 2, th.ink, th.accent);
+    // الفيديو مستطيل صلب بيطلع من تحت بحد رفيع
+    const vp = ease('outExpo', clamp((lt - .12) / .6));
+    const vh = 520, vy = H - 120 - vh + (1 - vp) * 200;
+    if (assets.video && spec.footage && spec.footage.src === 'upload') {
+      dFoot(ctx, spec, t, assets, sc, { x: 72, y: vy, w: W - 144, h: vh, r: 0 });
+      ctx.strokeStyle = th.accent; ctx.lineWidth = 6;
+      ctx.strokeRect(72, vy, W - 144, vh);
+    }
+    ctx.fillStyle = hexA(th.ink, .5);
+    ctx.fillRect(72, 330, W - 144, 2);
+    kickerText(ctx, sc.kicker || '', W - 72, 330 - 28, hexA(th.ink, .7), 24, 'right');
+  },
+
+  /* ── طين: دافي، كارت مدوّر بيتنفّس، حروف واسعة ── */
+  clay(ctx, spec, t, assets, sc){
+    const th = spec.theme;
+    const { lt } = sceneAlpha(sc, t, spec.motion);
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    // نقط خفيفة في الخلفية
+    ctx.fillStyle = hexA(th.accent, .10);
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2 + t * 0.15;
+      ctx.beginPath(); ctx.arc(W / 2 + Math.cos(a) * 520, H * 0.34 + Math.sin(a) * 420, 7 + (k % 3) * 4, 0, 6.2832); ctx.fill();
+    }
+    const breathe = 1 + 0.035 * Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI);
+    const cw = 780 * breathe, chh = 700 * breathe;
+    const cx = W / 2 - cw / 2, cy = 210 + (700 - chh) / 2;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 18;
+    ctx.fillStyle = th.panel; roundRect(ctx, cx, cy, cw, chh, 64); ctx.fill();
+    ctx.restore();
+    if (assets.video && spec.footage && spec.footage.src === 'upload') {
+      dFoot(ctx, spec, t, assets, sc, { x: cx + 18, y: cy + 18, w: cw - 36, h: chh - 36, r: 52 });
+    }
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const box = { x: 110, y: 1000, w: W - 220, h: 560 };
+    const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 108, minSize: 46, weight: 700, family: FONTS.display, lineH: 1.24 });
+    const p = ease('outCubic', clamp((lt - .1) / .55));
+    ctx.save(); ctx.globalAlpha = clamp(p * 1.15); ctx.translate(0, (1 - p) * 24);
+    drawLines(ctx, f1, W / 2, box.y + box.h / 2, th.ink, th.accent);
+    ctx.restore();
+    ctx.fillStyle = hexA(th.accent, .85);
+    ctx.beginPath(); ctx.arc(W / 2, box.y + box.h / 2 + f1.lines.length * f1.size * 0.66 + 44, 8, 0, 6.2832); ctx.fill();
   },
 };
 
@@ -679,4 +788,4 @@ export async function ensureFonts(){
   }
   await Promise.all(loads);
   try { await document.fonts.ready; } catch (e) {}
-  }
+}
