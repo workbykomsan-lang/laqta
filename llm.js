@@ -142,6 +142,19 @@ export async function synthVoice(text, opts = {}, timeoutMs = 60000){
   return { pcm, sr, model: data.model || '', used: data.used, cap: data.cap };
 }
 
+/* رسالة عربية واضحة بدل نص المزوّد الخام (429 / HTTP 502 / إلخ) */
+function transcribeErrorText(status, data){
+  const raw = String((data && data.error) || '');
+  const quota = status === 429 || /429|quota|rate limit|RESOURCE_EXHAUSTED/i.test(raw);
+  if (quota) return 'الموقع مش قادر يفرّغ الفيديو دلوقتي (الخدمة مزحومة). تقدر تكتب كلامك أو تلزقه في خانة «اكتب» وتكمل عادي.';
+  if (/مفيش كلام|مسموع/.test(raw)) return 'مفيش كلام مسموع في الفيديو. سجّل تاني بصوت أوضح أو ارفع مقطع أقرب.';
+  if (/أطول|طويل/.test(raw)) return 'الفيديو طويل على الخدمة. جرّب مقطع أقصر من دقيقتين.';
+  if (status === 413) return 'الفيديو كبير على الخدمة. جرّب مقطع أقصر من دقيقتين.';
+  if (status >= 500) return 'الخدمة مش متاحة دلوقتي. جرّب تاني بعد شوية، أو اكتب كلامك بنفسك في خانة «اكتب».';
+  if (/[\u0600-\u06FF]/.test(raw) && raw.length < 120) return raw;
+  return 'مش قادر أفرّغ الفيديو ده. جرّب تاني، أو اكتب كلامك بنفسك في خانة «اكتب».';
+}
+
 /**
  * يبعت الصوت (WAV base64) للوسيط ويرجّع الكلام مقسّم بزمنه.
  */
@@ -164,7 +177,7 @@ export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 120000){
       throw new Error('مش قادر أوصل لخدمة الكلام: ' + (e2 && e2.message ? e2.message : 'خطأ شبكة'));
     }
   } finally { clearTimeout(timer); }
-  if (!res.ok) throw new Error(data && data.error ? data.error : ('HTTP ' + res.status));
+  if (!res.ok) throw new Error(transcribeErrorText(res.status, data));
   if (!data || !Array.isArray(data.segments) || !data.segments.length) throw new Error('مسمعتش كلام واضح في الفيديو');
   return { text: data.text || '', segments: data.segments, seconds: data.seconds, model: data.model || '', used: data.used, cap: data.cap };
 }
