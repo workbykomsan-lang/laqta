@@ -44,7 +44,7 @@
 <section class="panel" id="panel-video">
   <h1>ارفع فيديو وعدّله</h1>
   <p class="lead">ارفع مقطع من موبايلك، حرّك الصورة وقرّبها، ونزّله جاهز 1080×1920.</p>
-  <label class="btn primary big filebtn" style="position:relative">ارفع فيديو<input type="file" id="vid-in2" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
+  <label class="btn primary big filebtn" id="vid2-upload" style="position:relative">ارفع فيديو<input type="file" id="vid-in2" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
   <div class="progress" id="vid2-prog" hidden><div class="bar" id="vid2-bar"></div></div>
   <div class="hint" id="vid2-file"></div>
   <div class="msg" id="vid2-msg"></div>
@@ -139,6 +139,10 @@
   <div class="stagewrap">
     <canvas id="stage" width="1080" height="1920" aria-label="معاينة الريل"></canvas>
   </div>
+  <div class="row" id="frame-tools" hidden>
+    <span class="hint" id="stage-hint">اسحب الصورة تحط وشك، وقرّب بإصبعين</span>
+    <button class="btn ghost" type="button" id="f-reset2">رجّع الفيديو في النص</button>
+  </div>
 
   <div class="transport">
     <button class="btn round" id="play" aria-label="تشغيل">▶</button>
@@ -154,8 +158,9 @@
 
   <details class="adv" id="foot-box">
     <summary>عايز وشك في الريل؟</summary>
-    <p class="hint">ارفع مقطع من موبايلك، وهنحطه في إطار تحت الكلام. اسحب بإصبعك تحرّك الصورة، وقرّب بإصبعين تكبّرها.</p>
-    <label class="btn ghost filebtn wide">ارفع فيديو يتحط في الريل<input type="file" id="footage" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
+    <p class="hint" id="foot-hint">ارفع مقطع من موبايلك، وهنحطه في إطار تحت الكلام. اسحب بإصبعك تحرّك الصورة، وقرّب بإصبعين تكبّرها.</p>
+    <label class="btn ghost filebtn wide" id="foot-upload">ارفع فيديو يتحط في الريل<input type="file" id="footage" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
+    <button class="btn ghost wide" type="button" id="foot-change" hidden>غيّر الفيديو</button>
     <div id="footage-info" class="hint"></div>
     <div class="grid2" id="footage-controls" hidden>
       <label class="field"><span>مكان الفيديو</span>
@@ -169,7 +174,6 @@
       <label class="field"><span>حجم الصورة</span>
         <input type="range" id="f-zoom" min="100" max="240" value="115">
       </label>
-      <button class="btn ghost" type="button" id="f-reset">رجّع الفيديو في النص</button>
       <label class="field"><span>يبدأ من ثانية</span><input type="number" id="f-start" value="0" min="0" step="0.1"></label>
       <label class="field"><span>يظهر في</span>
         <select id="f-scope">
