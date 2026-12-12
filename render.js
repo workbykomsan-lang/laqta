@@ -163,6 +163,31 @@ function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle){
   }
 }
 
+
+/* العنوان على الشاشة: 3-5 كلمات بس. الباقي تفاصيل صغيرة، والجملة كاملة في الصوت. */
+function splitHeadline(text, emphasis){
+  const ws = String(text).trim().split(/\s+/).filter(Boolean);
+  if (ws.length <= 5) return { head: ws.join(' '), rest: '' };
+  let idx = -1;
+  const em = (emphasis || []).map(e => String(e).replace(/[^\u0600-\u06FF\w]/g, ''));
+  if (em.length) {
+    idx = ws.findIndex(w => { const c = w.replace(/[^\u0600-\u06FF\w]/g, ''); return em.some(e => e && (c.includes(e) || e.includes(c))); });
+  }
+  let start = idx > 2 ? idx - 2 : 0;
+  let n = Math.min(5, Math.max(3, ws.length - start));
+  // متقطعش بعد حرف عطف: "واضغط" لوحدها مش عنوان
+  const tail = ws[start + n - 1] || '';
+  if (/^و/.test(tail) && ws[start + n]) n = Math.min(6, n + 1);
+  const head = ws.slice(start, start + n).join(' ');
+  // التفاصيل = اللي بعد العنوان لو موجود، وإلا اللي قبله (عشان الجملة تفضل مقروءة)
+  const after = ws.slice(start + n).join(' ');
+  const before = ws.slice(0, start).join(' ');
+  const count = (x) => x.split(/\s+/).filter(Boolean).length;
+  // سطر التفاصيل لازم يكون جملة مفهومة (كلمتين على الأقل)، وإلا منعرضهوش خالص
+  const rest = count(after) >= 2 ? after : (count(before) >= 2 ? before : '');
+  return { head, rest };
+}
+
 /* ───────── مشهد ───────── */
 function sceneAlpha(sc, t, mo){
   const lt = t - sc.t0, dur = sc.t1 - sc.t0;
@@ -222,8 +247,13 @@ function drawScene(ctx, sc, spec, t, assets){
     const f1 = fit(ctx, rest, sc.emphasis, { w: box.w, h: box.h - 320 }, { maxSize: 74, minSize: 34, weight: 600, family: FONTS.text, lineH: 1.4 });
     textBottom = drawLines(ctx, f1, W / 2, cy + 170, th.ink, th.accent);
   } else if (sc.type === 'cta') {
-    const f1 = fit(ctx, sc.text, sc.emphasis, { w: box.w - 60, h: box.h * .7 }, { maxSize: 86, minSize: 40, weight: 700, family: FONTS.display, lineH: 1.3 });
-    textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const f1 = fit(ctx, cut.head, sc.emphasis, { w: box.w - 60, h: box.h * (cut.rest ? .5 : .7) }, { maxSize: 92, minSize: 44, weight: 700, family: FONTS.display, lineH: 1.24 });
+    textBottom = drawLines(ctx, f1, W / 2, cy - (cut.rest ? 60 : 0), th.ink, th.accent);
+    if (cut.rest) {
+      const f2 = fit(ctx, cut.rest, [], { w: box.w * .92, h: box.h * .22 }, { maxSize: 44, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.35 });
+      textBottom = drawLines(ctx, f2, W / 2, textBottom + 46, hexA(th.ink, .74), th.accent);
+    }
     // زر تحت النص
     const by = cy + (f1.lines.length * f1.size * 1.3) / 2 + 90;
     setFont(ctx, 40, 700, FONTS.display);
@@ -256,16 +286,25 @@ function drawScene(ctx, sc, spec, t, assets){
     ctx.fillStyle = hexA(th.accent, .22); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('”', W / 2, cy - box.h * .30);
     ctx.restore();
-    const f1 = fit(ctx, sc.text, sc.emphasis, box, { maxSize: 92, minSize: 38, weight: 600, family: FONTS.text, lineH: 1.45 });
+    const q = splitHeadline(sc.text, sc.emphasis);
+    const qText = q.rest ? q.head + ' ' + q.rest.split(/\s+/).slice(0, 8).join(' ') : q.head;
+    const f1 = fit(ctx, qText, sc.emphasis, box, { maxSize: 92, minSize: 38, weight: 600, family: FONTS.text, lineH: 1.45 });
     textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
   } else {
-    // hook / line
-    const maxSize = sc.type === 'hook' ? 118 : 96;
-    const f1 = fit(ctx, sc.text, sc.emphasis, box, { maxSize, minSize: 36, weight: 800, family: FONTS.display, lineH: 1.26 });
+    // hook / line: عنوان قصير كبير + تفاصيل أصغر تحته
+    const { head, rest } = splitHeadline(sc.text, sc.emphasis);
+    const maxSize = sc.type === 'hook' ? 122 : 100;
+    const headBox = { w: box.w, h: box.h * (rest ? 0.62 : 1) };
+    const f1 = fit(ctx, head, sc.emphasis, headBox, { maxSize, minSize: 46, weight: 800, family: FONTS.display, lineH: 1.2 });
+    const headCy = cy - (rest ? 74 : 0);
     ctx.save();
-    ctx.translate(W / 2, cy); ctx.scale(scaleIn, scaleIn); ctx.translate(-W / 2, -cy);
-    textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    ctx.translate(W / 2, headCy); ctx.scale(scaleIn, scaleIn); ctx.translate(-W / 2, -headCy);
+    textBottom = drawLines(ctx, f1, W / 2, headCy, th.ink, th.accent);
     ctx.restore();
+    if (rest) {
+      const f2 = fit(ctx, rest, [], { w: box.w * 0.94, h: box.h * 0.3 }, { maxSize: 46, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.35 });
+      textBottom = drawLines(ctx, f2, W / 2, textBottom + 52, hexA(th.ink, .74), th.accent);
+    }
   }
 
   // خط تمييز تحت النص
