@@ -2,19 +2,19 @@
 
 export const THEMES = {
   laqta: {
-    id: 'laqta', name: 'لقطة',
+    id: 'laqta', name: 'سينما', design: 'poster', footSeq: ['full', 'half', 'off'],
     bg: '#02462E', ink: '#F6F1E4', accent: '#FEC700', accent2: '#5BE49B', panel: '#033A26',
     display: 'Changa', text: 'IBM Plex Sans Arabic',
     bgKind: 'grid', decor: 'none', kicker: 'pill', headWeight: 800,
   },
   night: {
-    id: 'night', name: 'ليل',
+    id: 'night', name: 'شريط', design: 'ticker', footSeq: ['top', 'off', 'top'],
     bg: '#0B1020', ink: '#EDEDF6', accent: '#FF5A5F', accent2: '#7C5CFF', panel: '#141A30',
     display: 'Changa', text: 'IBM Plex Sans Arabic',
     bgKind: 'rays', decor: 'rule', kicker: 'plain', headWeight: 700,
   },
   paper: {
-    id: 'paper', name: 'ورق',
+    id: 'paper', name: 'مجلة', design: 'editorial', footSeq: ['card', 'off', 'card'],
     bg: '#F3EDE2', ink: '#1B1B1B', accent: '#B23A2E', accent2: '#1B1B1B', panel: '#E8DFD0',
     display: 'Changa', text: 'IBM Plex Sans Arabic',
     bgKind: 'solid', decor: 'frame', kicker: 'plain', headWeight: 700, col: 'right',
@@ -50,6 +50,7 @@ export function themeToSpec(t){
     bg: x.bg, ink: x.ink, accent: x.accent, accent2: x.accent2, panel: x.panel,
     display: x.display, text: x.text,
     bgKind: x.bgKind, decor: x.decor, kicker: x.kicker, headWeight: x.headWeight, col: x.col || 'center',
+    design: x.design || '', footSeq: x.footSeq || null,
     id: x.id, name: x.name,
   };
 }
