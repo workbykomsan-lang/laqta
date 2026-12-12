@@ -66,7 +66,7 @@
   <div class="vidcard">
     <b>أو عندك فيديو بتتكلم فيه؟</b>
     <p class="hint">ارفع مقطع قصير (لحد دقيقتين)، نسمع الكلام ونعملك ريل بكلماتك. لو الفيديو طويل هنقولك.</p>
-    <label class="btn ghost wide filebtn">اختار فيديو<input type="file" id="vid-in" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
+    <label class="btn ghost wide filebtn">ارفع فيديو نجيب منه الكلام<input type="file" id="vid-in" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
     <div class="progress" id="vid-prog" hidden><div class="bar" id="vid-bar"></div></div>
     <div class="hint" id="vid-file"></div>
     <div class="msg" id="vid-msg"></div>
@@ -95,14 +95,6 @@
 
   <button class="btn primary big" id="chat-to-render">شوف الريل</button>
 
-  <details class="adv">
-    <summary>متقدم</summary>
-    <div class="row">
-      <button class="btn ghost" id="open-spec">المواصفات (JSON)</button>
-      <button class="btn ghost" id="model-again">حلّل تاني بالـ AI</button>
-    </div>
-    <p class="hint">المواصفات هي اللي بتتحوّل لفيديو. نفس الملف بيدّي نفس الريل بالظبط.</p>
-  </details>
 </section>
 
 <!-- ───────────── المواصفات (من المتقدم) ───────────── -->
@@ -146,7 +138,7 @@
   <details class="adv" id="foot-box">
     <summary>عايز وشك في الريل؟</summary>
     <p class="hint">ارفع مقطع من موبايلك، وهنحطه في إطار تحت الكلام.</p>
-    <label class="btn ghost filebtn wide">اختار فيديو<input type="file" id="footage" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
+    <label class="btn ghost filebtn wide">ارفع فيديو يتحط في الريل<input type="file" id="footage" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
     <div id="footage-info" class="hint"></div>
     <div class="grid2" id="footage-controls" hidden>
       <label class="field"><span>مكان الفيديو</span>
