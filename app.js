@@ -6,6 +6,7 @@ import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js';
 import { probeAudio, describeAudio } from './probe.js';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -595,6 +596,8 @@ function frameTools(on){
   if (box) { const sum = box.querySelector('summary'); if (sum) sum.textContent = on ? 'ظبط مكان الفيديو' : 'عايز وشك في الريل؟'; }
   const fh = $('foot-hint');
   if (fh) fh.hidden = !!on;
+  const sb = $('silence-box');
+  if (sb) sb.hidden = !on;
   document.body.classList.toggle('framing', !!on);
   const hint = $('stage-hint');
   if (hint && on) {
@@ -653,6 +656,15 @@ function play(){
         return;
       }
       t = 0; t0 = performance.now(); if (state.video) try { state.video.currentTime = 0; } catch (e) {}
+    }
+    // لو فيه سكتات مقصوصة، الفيديو بيتنط للفترة اللي المفروض يعرضها
+    const cuts = state.spec && state.spec.footage && state.spec.footage.cuts;
+    if (cuts && cuts.length && state.video) {
+      const w = cuts.find(c => t >= c.outStart && t < c.outStart + (c.srcEnd - c.srcStart)) || cuts[cuts.length - 1];
+      const target = w.srcStart + Math.min(w.srcEnd - w.srcStart, Math.max(0, t - w.outStart));
+      try {
+        if (Math.abs((state.video.currentTime || 0) - target) > 0.18) state.video.currentTime = target;
+      } catch (e) {}
     }
     drawAt(t);
     raf = requestAnimationFrame(loop);
@@ -736,7 +748,7 @@ $('scrub').addEventListener('input', e => {
   stop();
   if (!state.spec) return;
   const t = (Number(e.target.value) / 1000) * Math.max(0.001, state.spec.meta.duration || 0);
-  if (state.video) { try { state.video.currentTime = (Number(state.spec.footage.start) || 0) + t; } catch (err) {} }
+  seekPreviewTo(t);
   drawAt(t);
 });
 
@@ -776,7 +788,7 @@ function videoHasFrame(v){
 function loadFootage(f, url, depth){
   return new Promise(resolve => {
   const v = document.createElement('video');
-  v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
+  v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true;
   v.addEventListener('loadedmetadata', async () => {
     state.video = v;
     if (state.spec) state.spec.footage.src = 'upload';
@@ -900,35 +912,87 @@ function download(blob, name){
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 
-/* حفظ اللقطة اللي في المعاينة كصورة كاملة 1080×1920 */
-$('save-frame').addEventListener('click', async () => {
-  if (!state.spec) return;
-  const btn = $('save-frame');
-  btn.disabled = true;
-  const old = btn.textContent;
-  btn.textContent = 'بجهّز الصورة…';
+/* بنودّي المعاينة على نفس اللحظة من المقطع الأصلي (بعد القص) */
+function seekPreviewTo(t){
+  if (!state.video || !state.spec) return;
+  const cuts = state.spec.footage && state.spec.footage.cuts;
   try {
-    await ensureFonts();
-    const blob = await exportPNG(state.spec, state.t, { video: state.video });
-    if (!blob) throw new Error('مش قادر أطلع الصورة');
-    const name = 'laqta-frame-' + Math.round(state.t * 10) + '.png';
-    download(blob, name);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    a.textContent = '⬇ احفظ الصورة تاني';
-    a.className = 'btn ghost';
-    $('export-out').innerHTML = '';
-    $('export-out').appendChild(a);
-    $('export-msg').className = 'msg';
-    $('export-msg').textContent = 'الصورة جاهزة (1080×1920). لو مش نزلت لوحدها، اضغط الزرار تحت.';
+    if (cuts && cuts.length) {
+      const w = cuts.find(c => t >= c.outStart && t < c.outStart + (c.srcEnd - c.srcStart)) || cuts[cuts.length - 1];
+      state.video.currentTime = w.srcStart + Math.min(w.srcEnd - w.srcStart, Math.max(0, t - w.outStart));
+    } else {
+      state.video.currentTime = (Number(state.spec.footage.start) || 0) + t;
+    }
+  } catch (e) {}
+}
+
+/* ───────── قص السكتات ───────── */
+async function clipMono(){
+  let a = state.clipAudio;
+  if (!a && state.clipFile) { a = await decodeClipAudio(state.clipFile); if (a) state.clipAudio = a; }
+  if (!a || !a.buf) return null;
+  const src = a.buf, ch = src.numberOfChannels;
+  const mono = new Float32Array(src.length);
+  for (let c = 0; c < ch; c++) { const d = src.getChannelData(c); for (let i = 0; i < src.length; i++) mono[i] += d[i] / ch; }
+  return { pcm: mono, sr: src.sampleRate };
+}
+
+$('cut-silence').addEventListener('click', async () => {
+  const btn = $('cut-silence'), msg = $('silence-msg');
+  if (!state.spec) return;
+  btn.disabled = true;
+  msg.className = 'msg';
+  msg.textContent = 'بسمع المقطع وبشوف السكتات…';
+  try {
+    const src = await clipMono();
+    if (!src) throw new Error('مش قادر أقرا صوت المقطع.');
+    if (!state.silenceBase) state.silenceBase = { scenes: JSON.parse(JSON.stringify(state.spec.scenes)), duration: state.spec.meta.duration };
+    const minPause = Number($('s-min').value) || 0.7;
+    const keep = Number($('s-keep').value);
+    const r = analyzeSilences(src.pcm, src.sr, { minPause, keep });
+    if (!r.cuts.length) {
+      msg.textContent = 'مفيش سكتات أطول من ' + minPause + ' ثانية في المقطع.';
+      btn.disabled = false;
+      return;
+    }
+    const pcm = cutPcm(src.pcm, src.sr, r.kept);
+    state.clipCut = { pcm, sr: src.sr, saved: r.saved, kept: r.kept };
+    // المشاهد بتتحرك مع الزمن الجديد
+    const base = state.silenceBase;
+    state.spec.scenes = base.scenes.map(sc => ({
+      ...sc,
+      t0: +remapTime(sc.t0, r.kept).toFixed(3),
+      t1: +remapTime(sc.t1, r.kept).toFixed(3),
+    })).filter(sc => sc.t1 - sc.t0 > 0.2);
+    state.spec.meta.duration = +r.out.toFixed(3);
+    state.spec.footage.cuts = r.kept;
+    renderSpec();
+    if (state.t > r.out - 0.1) state.t = 0.35;
+    seekPreviewTo(state.t);
+    drawAt(state.t);
+    $('t-all').textContent = r.out.toFixed(1);
+    $('silence-undo').hidden = false;
+    msg.className = 'msg';
+    msg.textContent = 'قصّينا ' + r.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + r.out.toFixed(1) + ' ثانية.';
   } catch (e) {
-    $('export-msg').className = 'msg err';
-    $('export-msg').textContent = 'مش قادر أطلع الصورة: ' + (e && e.message ? e.message : e);
+    msg.className = 'msg err';
+    msg.textContent = e && e.message ? e.message : 'مش قادر أقص السكتات.';
   } finally {
     btn.disabled = false;
-    btn.textContent = old;
   }
+});
+
+$('silence-undo').addEventListener('click', () => {
+  if (!state.silenceBase) return;
+  state.spec.scenes = JSON.parse(JSON.stringify(state.silenceBase.scenes));
+  state.spec.meta.duration = state.silenceBase.duration;
+  state.spec.footage.cuts = null;
+  state.clipCut = null;
+  state.silenceBase = null;
+  $('silence-undo').hidden = true;
+  $('silence-msg').textContent = 'رجّعنا المقطع زي ما كان.';
+  renderSpec(); drawAt(0.35);
+  $('t-all').textContent = state.spec.meta.duration.toFixed(1);
 });
 
 /* الصفحة لما ترجع من الخلفية الكانفس بيتفضّى على أندرويد، فبنعيد الرسم */
@@ -967,7 +1031,14 @@ $('export').addEventListener('click', async () => {
     let audio = null;
     let audioWhy = '';
     const uploadMode = !!(state.video && state.spec && state.spec.footage.src === 'upload');
-    if (uploadMode && state.clipAudio && state.clipAudio.buf) {
+    if (uploadMode && state.clipCut && state.clipCut.pcm) {
+      try {
+        audio = await encodeTrack(state.clipCut.pcm, state.clipCut.sr);
+        if (!audio) audioWhy = 'ترميز الصوت فشل بعد القص';
+      } catch (e) { audioWhy = 'خطأ في صوت القص: ' + (e && e.message ? e.message : e); }
+      state.audioDiag = { uploadMode, source: 'cut', why: audioWhy || 'ok', got: !!audio, codec: audio ? audio.codec : null, rate: audio ? audio.sampleRate : null };
+      if (!audio) $('export-msg').textContent = 'مش قادر أستخدم صوت المقطع، الريل هينزل صامت.';
+    } else if (uploadMode && state.clipAudio && state.clipAudio.buf) {
       // الصوت من الملف نفسه، مقصوص بالظبط على نفس اللحظة اللي بتبدأ منها الصورة
       try {
         const src = state.clipAudio.buf, sr = src.sampleRate;
@@ -1028,7 +1099,7 @@ $('export').addEventListener('click', async () => {
       }
     }
 
-    const res = await exportVideo(state.spec, { video: state.video, audio, audioPcm: state.voice, audioSampleRate: 24000 }, {
+    const res = await exportVideo(state.spec, { video: state.video, audio, audioPcm: state.voice, audioSampleRate: 24000, cuts: state.spec.footage && state.spec.footage.cuts || null }, {
       onProgress: (f, label) => {
         $('bar').style.width = Math.round(f * 100) + '%';
         $('export-msg').textContent = label + ' — ' + Math.round(f * 100) + '%';
