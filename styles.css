@@ -262,3 +262,23 @@ body.framing #stage{touch-action:none}
 .tpl.is-on canvas{border-color:var(--yellow);box-shadow:0 0 0 3px rgba(254,199,0,.25)}
 .tpl span{font-size:12px;color:var(--cream-dim)}
 .tpl.is-on span{color:var(--yellow);font-weight:600}
+
+/* ───────── تنظيم المسافات بين الأقسام ───────── */
+.secbtn{min-height:46px;margin-bottom:8px}
+.steps{display:flex;gap:8px;margin:2px 0 14px;opacity:.9}
+.step{flex:1;min-height:40px;font-size:13px}
+.panel.is-on{padding-top:18px;padding-bottom:28px}
+.panel h1{margin:0 0 6px}
+.panel .lead{margin:0 0 16px}
+.field{margin:0 0 14px}
+.field > span{display:block;margin-bottom:6px}
+.stagewrap{margin:6px 0 10px}
+#frame-tools{margin:6px 0 2px}
+.transport{margin:8px 0 12px}
+.btn.primary.big{margin:18px 0 10px}
+#silence-box{margin:6px 0 14px;padding-top:10px;border-top:1px solid var(--line)}
+#foot-box{margin-top:8px}
+.tpl-strip{margin:2px 0 6px}
+
+/* تفاصيل مقفولة لازم تختفي فعلاً (قواعد العرض بتاعتنا كانت بتكسرها) */
+details:not([open]) > *:not(summary){display:none !important}
