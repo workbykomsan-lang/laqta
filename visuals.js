@@ -242,10 +242,15 @@ export const CONCEPTS = {
         ctx.fillStyle = i === vals.length - 1 ? th.accent : hexA(th.accent, 0.42);
         roundRect(ctx, bx, cy + ch - Math.max(4, bh), bw, Math.max(4, bh), 10); ctx.fill();
       });
-      ctx.strokeStyle = hexA(th.ink, 0.8); ctx.lineWidth = 5;
+      // سهم صاعد فوق الأعمدة
+      ctx.strokeStyle = hexA(th.ink, 0.85); ctx.lineWidth = 6; ctx.lineJoin = 'round';
+      const ay = cy + 6;
       ctx.beginPath();
-      ctx.moveTo(cx - cw/2, cy + ch*0.75);
-      ctx.lineTo(cx + cw*0.42, cy + ch*0.12);
+      ctx.moveTo(cx - cw/2, ay + 26);
+      ctx.lineTo(cx + cw*0.34, ay - 10);
+      ctx.lineTo(cx + cw*0.22, ay - 16);
+      ctx.moveTo(cx + cw*0.34, ay - 10);
+      ctx.lineTo(cx + cw*0.30, ay + 4);
       ctx.stroke();
       ctx.restore();
       return ch + 50;
@@ -271,23 +276,30 @@ export const CONCEPTS = {
     label: 'محل أو متجر',
     aliases: /محل|متجر|دكان|ستور|فرع|فروع|بوتيك|مخزن|معرض|مول/,
     draw(ctx, x, y, w, h, th, e) {
-      const cw = w*0.5, ch = cw*0.62, cx = x + w/2, cy = y;
+      const cw = w*0.54, ch = cw*0.66, cx = x + w/2, top = y + 26;
       ctx.save(); ctx.globalAlpha = e;
-      ctx.fillStyle = hexA(th.ink, 0.14); roundRect(ctx, cx-cw/2, cy, cw, ch, 12); ctx.fill();
-      // مظلة المتجر
-      ctx.fillStyle = th.accent;
+      // جسم المحل
+      ctx.fillStyle = hexA(th.ink, 0.10);
+      roundRect(ctx, cx-cw/2, top, cw, ch, 14); ctx.fill();
+      ctx.strokeStyle = hexA(th.ink, 0.55); ctx.lineWidth = 4;
+      roundRect(ctx, cx-cw/2, top, cw, ch, 14); ctx.stroke();
+      // شباك العرض
+      ctx.fillStyle = hexA(th.accent, 0.30);
+      roundRect(ctx, cx-cw/2+18, top+26, cw*0.44, ch*0.42, 10); ctx.fill();
+      // الباب
+      ctx.fillStyle = hexA(th.accent, 0.75);
+      roundRect(ctx, cx+cw*0.06, top+ch*0.34, cw*0.30, ch*0.66, 10); ctx.fill();
+      ctx.fillStyle = hexA(th.bg, 0.9);
+      ctx.beginPath(); ctx.arc(cx+cw*0.10, top+ch*0.66, 6, 0, 6.2832); ctx.fill();
+      // مظلة فوق الواجهة بلونين
+      const sw = cw/5;
       for (let i = 0; i < 5; i++) {
-        const sw = cw/5;
-        ctx.globalAlpha = e * (i % 2 ? 0.55 : 0.9);
-        ctx.fillRect(cx - cw/2 + i*sw, cy - 26, sw, 26);
+        ctx.fillStyle = i % 2 ? hexA(th.accent, 0.9) : hexA(th.ink, 0.85);
+        ctx.fillRect(cx - cw/2 + i*sw, top-24, sw, 24);
       }
-      ctx.globalAlpha = e;
-      ctx.strokeStyle = hexA(th.ink, 0.7); ctx.lineWidth = 4;
-      roundRect(ctx, cx-cw/2, cy, cw, ch, 12); ctx.stroke();
-      ctx.fillStyle = hexA(th.ink, 0.6);
-      ctx.fillRect(cx - cw*0.16, cy + ch*0.4, cw*0.32, ch*0.6);
+      ctx.fillStyle = th.accent; ctx.fillRect(cx - cw/2, top-28, cw, 5);
       ctx.restore();
-      return ch + 60;
+      return ch + 80;
     },
   },
   person: {
