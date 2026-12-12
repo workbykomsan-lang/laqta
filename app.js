@@ -51,7 +51,12 @@ function estDur(){
   $('script-words').textContent = n;
   $('script-dur').textContent = Math.max(0, Math.round(n / state.pace * 10) / 10);
 }
-$('script').addEventListener('input', () => { estDur(); saveLast(); });
+$('script').addEventListener('input', () => {
+  estDur(); saveLast();
+  // الرسالة الحمرا تختفي أول ما الكلام يبقى كفاية
+  const m = $('script-msg');
+  if (m && words($('script').value).length >= 3) m.textContent = '';
+});
 document.querySelectorAll('#mood-chips .chip').forEach(c => c.addEventListener('click', () => {
   document.querySelectorAll('#mood-chips .chip').forEach(x => { x.classList.remove('is-on'); x.setAttribute('aria-pressed', 'false'); });
   c.classList.add('is-on');
