@@ -151,7 +151,18 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
 
 
 /* تفريغ صوت الفيديو (بنفس التقسيم لأجزاء) — مستخدم في القسمين */
-async function transcribeClip(file, say, onBar){
+async function transcribeClip(file, sayRaw, onBar){
+  // عدّاد بيعدّ الثواني: السطر لازم يتحرّك كل ثانية عشان مايبانش واقف
+  const t0 = Date.now();
+  let base = 'بجهّز الصوت…';
+  const paint = () => {
+    const sec = Math.max(0, Math.round((Date.now() - t0) / 1000));
+    sayRaw(base + ' — ' + sec + ' ثانية');
+  };
+  const say = m => { base = m; paint(); };
+  const tick = setInterval(paint, 1000);
+  paint();
+  try {
   const pcm = await audioFromFile(file,
     (p, kind, secs) => {
       if (kind === 'load') { say('بيحمّل الفيديو… (' + secs + ' ثانية)'); return; }
@@ -174,7 +185,7 @@ async function transcribeClip(file, say, onBar){
   }
   const allSegs = [];
   for (let i = 0; i < parts.length; i++) {
-    say('بفك كلام الفيديو… الجزء ' + (i + 1) + ' من ' + parts.length + ' (كل جزء بياخد نص دقيقة).');
+    say('بفك كلام الفيديو… جزء ' + (i + 1) + ' من ' + parts.length);
     if (onBar) onBar(i / parts.length);
     const res = await transcribeAudio(wavBase64(parts[i].pcm, sr), { duration: parts[i].pcm.length / sr });
     (res.segments || []).forEach(sg => {
@@ -187,6 +198,9 @@ async function transcribeClip(file, say, onBar){
   const text = allSegs.map(x => x.text).filter(Boolean).join(' ');
   if (!text) throw new Error('مسمعتش كلام واضح في الفيديو. اتكلم أقرب للموبايل وجرّب تاني.');
   return { segments: allSegs, text, seconds: totalSecs };
+  } finally {
+    clearInterval(tick);
+  }
 }
 
 /* فيديو → كلام → ريل. كل خطوة بتقول اللي بيحصل، وأي فشل بيطلع برسالة عربية واضحة. */
