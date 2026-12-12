@@ -732,6 +732,8 @@ function frameTools(on){
   if (fh) fh.hidden = !!on;
   const sb = $('silence-box');
   if (sb) sb.hidden = !on;
+  const ex = $('extras');
+  if (ex) ex.hidden = !on;
   document.body.classList.toggle('framing', !!on);
   const hint = $('stage-hint');
   if (hint && on) {
@@ -1135,6 +1137,179 @@ async function clipMono(original){
   if (!original && state.audioClean) return { pcm: state.audioClean.pcm, sr: src.sampleRate };
   return { pcm: mono, sr: src.sampleRate };
 }
+
+
+/* ───────── كابشن البوست وصورة الغلاف ───────── */
+const hexA = (hex, a) => {
+  const h = String(hex || '#000').replace('#', '');
+  const n = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
+  const r = parseInt(n.slice(0, 2), 16) || 0, g = parseInt(n.slice(2, 4), 16) || 0, b = parseInt(n.slice(4, 6), 16) || 0;
+  return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+};
+
+/* الكابشن من كلام المقطع نفسه (النص اللي اتفك من الصوت)، مش سطر جاهز:
+   هوك قصير من أهم جملة، سطرين توضيح، وهاشتاجات من الكلمات المتكررة. */
+const STOP = new Set(('في من على عن مع بعد قبل بين عند حتى خلال ده دي دا اللي اللي هو هي انا أنا احنا إحنا انت أنت كنت كان كانت يكون تكون مش مش عايز عاوز عشان علشان كمان برضه تاني بس زي كده كدا ازاي إزاي فيه فيها اللي كل بعض غير جدا قوي أوي اوي').split(/\s+/));
+function keywordsFrom(text, n = 5){
+  const words = String(text || '').replace(/[^\u0600-\u06FF\s]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !STOP.has(w));
+  const c = new Map();
+  for (const w of words) c.set(w, (c.get(w) || 0) + 1);
+  return [...c.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, n).map(x => x[0]);
+}
+function captionFromClip(){
+  const tr = (state.transcript || '').trim();
+  const scenes = (state.spec && state.spec.scenes) || [];
+  const sceneText = scenes.map(x => x.text).filter(Boolean).join(' ');
+  const base = tr || sceneText;
+  if (!base) return null;
+  // الكلام اللي طالع من الصوت مفيش فيه نقط، فبنقسّمه لسطور قصيرة بنفسه
+  const ws = base.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const DANGLE = /^(في|فى|من|على|علي|عن|مع|بعد|قبل|بين|عند|حتى|خلال|أو|او|و|ثم|لكن|أن|ان|إن|اللي|الذي|التي|زي|زى|عشان|علشان|غير|كل|بعض|أي|اي)$/;
+  const chunk = (from, want) => {
+    let n = Math.min(want, ws.length - from);
+    const clean = w => !DANGLE.test(String(w || '').replace(/[^\u0621-\u064A\w]/g, ''));
+    while (n > 2 && !clean(ws[from + n - 1]) && from + n < ws.length && n < want + 3) n++;
+    return ws.slice(from, from + n).join(' ');
+  };
+  const hook = chunk(0, 6);
+  const l2 = ws.length > 7 ? chunk(hook.split(' ').length, 8) : '';
+  const used = hook.split(' ').length + (l2 ? l2.split(' ').length : 0);
+  const l3 = ws.length > used + 2 ? chunk(used, 8) : '';
+  const tags = keywordsFrom(base, 6).map(w => '#' + w.replace(/^(ال)/, ''));
+  const lines = [hook];
+  if (l2) lines.push(l2);
+  if (l3) lines.push(l3);
+  if (tags.length) lines.push('', tags.join(' '));
+  return { text: lines.join('\n'), hook, tags };
+}
+const capBtn = $('caption-btn');
+if (capBtn) capBtn.addEventListener('click', async () => {
+  const msg = $('caption-msg'), out = $('caption-out'), tx = $('caption-text');
+  capBtn.disabled = true;
+  msg.className = 'msg'; msg.textContent = 'بقرا كلام المقطع وأكتب الكابشن…';
+  try {
+    await new Promise(r => setTimeout(r, 30));
+    const c = captionFromClip();
+    if (!c) throw new Error('لسه مفيش كلام في المقطع. ارفع الفيديو الأول.');
+    tx.textContent = c.text;
+    out.hidden = false;
+    msg.textContent = 'الكابشن من كلام المقطع نفسه. تقدر تعدّله قبل ما تنشره.';
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e && e.message ? e.message : 'مش قادر أكتب الكابشن.';
+  } finally { capBtn.disabled = false; }
+});
+const capCopy = $('caption-copy');
+if (capCopy) capCopy.addEventListener('click', async () => {
+  const t = $('caption-text').textContent || '';
+  try { await navigator.clipboard.writeText(t); $('caption-msg').textContent = 'اتنسخ. جاهز للصق.'; }
+  catch (e) { $('caption-msg').textContent = 'حدّد النص وانسخه بإيدك.'; }
+});
+
+const COVER_SERVICE = 'https://laqta-proxy.meshokomsan1999.workers.dev';
+/* بنطلب صورة من الخدمة. أي فشل أو تأخير = null، والغلاف المرسوم بيكمّل. */
+async function aiCoverImage(){
+  try {
+    const topic = [state.transcript || '', (state.spec && state.spec.meta && state.spec.meta.title) || '']
+      .join(' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+    if (!topic) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 25000);
+    let res = null;
+    try {
+      res = await fetch(COVER_SERVICE + '/api/cover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-laqta-device': deviceId() },
+        signal: ctrl.signal,
+        body: JSON.stringify({ topic }),
+      });
+    } finally { clearTimeout(timer); }
+    if (!res || !res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || !data.ok || !data.image) return null;
+    return await new Promise(r => { const im = new Image(); im.onload = () => r(im); im.onerror = () => r(null); im.src = data.image; });
+  } catch (e) { return null; }
+}
+
+/* صورة الغلاف: بنصوّر إطار من الفيديو نفسه ونبني عليه غلاف بمقاس الريل،
+   بنفس هوية القالب — من غير أي خدمة توليد صور مدفوعة. */
+const coverBtn = $('cover-btn');
+if (coverBtn) coverBtn.addEventListener('click', async () => {
+  const msg = $('cover-msg'), out = $('cover-out');
+  if (!state.spec) { msg.className = 'msg err'; msg.textContent = 'مفيش ريل لسه.'; return; }
+  coverBtn.disabled = true;
+  msg.className = 'msg'; msg.textContent = 'بجهّز صورة الغلاف…';
+  try {
+    await ensureFonts();
+    /* بنجرّب صورة مولّدة من الخدمة الأول (حصة يومية مجانية).
+       لو خلصت الحصة أو الخدمة مش متاحة، بنكمّل بالغلاف المرسوم من إطار الفيديو —
+       من غير أي رسالة عن حصص أو حدود في الواجهة. */
+    const aiImg = await aiCoverImage();
+    const cw = 1080, ch = 1350;
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const c = cv.getContext('2d');
+    const th = state.spec.theme || {};
+    const bgc = th.bg || '#02462E', ink = th.ink || '#F6F1E4', acc = th.accent || '#FEC700';
+    c.fillStyle = bgc; c.fillRect(0, 0, cw, ch);
+    if (aiImg) {
+      // صورة مولّدة: بنغطّي بيها الغلاف كله وبعدين نكتب العنوان فوقها
+      const s2 = Math.max(cw / aiImg.width, (ch * 0.72) / aiImg.height);
+      const dw2 = aiImg.width * s2, dh2 = aiImg.height * s2;
+      try { c.drawImage(aiImg, (cw - dw2) / 2, Math.min(0, (ch * 0.72 - dh2) / 2), dw2, dh2); } catch (e) {}
+      const g2 = c.createLinearGradient(0, ch * 0.34, 0, ch * 0.68);
+      g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, hexA(bgc, .96));
+      c.fillStyle = g2; c.fillRect(0, ch * 0.34, cw, ch * 0.34);
+    }
+    // إطار من الفيديو (لو موجود) في نص الغلاف
+    if (!aiImg && state.video && state.video.videoWidth) {
+      const v = state.video, dur = isFinite(v.duration) ? v.duration : 0;
+      const at = Math.min(Math.max(0.2, dur * 0.35), Math.max(0.2, dur - 0.2));
+      try { v.currentTime = (Number(state.spec.footage && state.spec.footage.start) || 0) + at; } catch (e) {}
+      await new Promise(r => {
+        let done = false;
+        const fin = () => { if (!done) { done = true; r(); } };
+        if (typeof v.requestVideoFrameCallback === 'function') v.requestVideoFrameCallback(fin);
+        setTimeout(fin, 700);
+      });
+      const vw = v.videoWidth, vh = v.videoHeight;
+      const s = Math.max(cw / vw, (ch * 0.62) / vh);
+      const dw = vw * s, dh = vh * s;
+      c.save(); c.beginPath(); c.rect(0, 0, cw, ch * 0.62); c.clip();
+      try { c.drawImage(v, (cw - dw) / 2, (ch * 0.62 - dh) / 2, dw, dh); } catch (e) {}
+      c.restore();
+      const g = c.createLinearGradient(0, ch * 0.3, 0, ch * 0.66);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, hexA(bgc, 1));
+      c.fillStyle = g; c.fillRect(0, ch * 0.3, cw, ch * 0.36);
+    }
+    // شريط لون + العنوان
+    c.fillStyle = acc; c.fillRect(64, ch * 0.63, 140, 10);
+    const title = (state.spec.meta && state.spec.meta.title) || (state.spec.scenes[0] && state.spec.scenes[0].text) || 'ريل جديد';
+    const lines = String(title).split(/\s+/);
+    const head = lines.slice(0, 7).join(' ');
+    c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'top';
+    let size = 104;
+    c.font = '800 ' + size + 'px Changa, sans-serif';
+    while (c.measureText(head).width > cw - 128 && size > 52) { size -= 4; c.font = '800 ' + size + 'px Changa, sans-serif'; }
+    c.fillStyle = ink;
+    c.fillText(head, cw - 64, ch * 0.63 + 44, cw - 128);
+    c.fillStyle = hexA(ink, .72);
+    c.font = '500 34px "IBM Plex Sans Arabic", sans-serif';
+    const sub = (state.transcript || '').split(/\s+/).slice(0, 9).join(' ');
+    if (sub) c.fillText(sub, cw - 64, ch * 0.63 + 44 + size * 1.15, cw - 128);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    if (!blob) throw new Error('مش قادر أعمل الصورة.');
+    const url = URL.createObjectURL(blob);
+    out.innerHTML = '';
+    const img = document.createElement('img'); img.src = url; img.alt = 'صورة الغلاف';
+    const a = document.createElement('a'); a.href = url; a.download = 'laqta-cover.png'; a.textContent = 'نزّل صورة الغلاف'; a.className = 'btn ghost';
+    out.appendChild(img); out.appendChild(a);
+    out.hidden = false;
+    msg.textContent = 'صورة الغلاف جاهزة 1080×1350 من إطار الفيديو نفسه.';
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e && e.message ? e.message : 'مش قادر أعمل صورة الغلاف.';
+  } finally { coverBtn.disabled = false; }
+});
 
 /* ───────── تنضيف الصوت ───────── */
 $('clean-audio').addEventListener('click', async () => {
