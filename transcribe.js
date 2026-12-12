@@ -139,31 +139,41 @@ export function wavBase64(f32, sr = 16000){
 export async function captureFromVideoElement(v, onProgress, startAt = 0){
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC || !v) return null;
+  // بنسجّل من نسخة من العنصر: لو ربطنا الـ WebAudio بالعنصر الأصلي،
+  // الفيديو بيفضل واقف بعدها ومبيترسمش في التصدير.
+  let el = v;
+  try {
+    const c = v.cloneNode(true);
+    c.muted = false; c.volume = 1; c.playsInline = true; c.preload = 'auto';
+    c.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+    document.body.appendChild(c);
+    el = c;
+  } catch (e) { el = v; }
   const ac = new AC();
   try {
-    const src = ac.createMediaElementSource(v);
+    const src = ac.createMediaElementSource(el);
     const sp = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     sp.onaudioprocess = e => {
       chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      if (onProgress) onProgress(Math.min(1, (v.currentTime || 0) / Math.max(0.1, v.duration || 1)));
+      if (onProgress) onProgress(Math.min(1, (el.currentTime || 0) / Math.max(0.1, el.duration || 1)));
     };
     const mute = ac.createGain();
     mute.gain.value = 0;
     src.connect(sp); sp.connect(mute); mute.connect(ac.destination);
     // عنصر الفيديو في الصفحة مكتوم، والمكتوم بيطلع سكوت للـ WebAudio — بنفكّه لحظة التسجيل
-    const wasMuted = v.muted;
-    const wasVol = v.volume;
-    try { v.muted = false; v.volume = 1; } catch (e) {}
+    const wasMuted = el.muted;
+    const wasVol = el.volume;
+    try { el.muted = false; el.volume = 1; } catch (e) {}
     try { await ac.resume(); } catch (e) {}
-    try { v.currentTime = Math.max(0, Number(startAt) || 0); } catch (e) {}
-    await v.play();
+    try { el.currentTime = Math.max(0, Number(startAt) || 0); } catch (e) {}
+    await el.play();
     await Promise.race([
-      new Promise(res => { v.onended = res; }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ((v.duration || 30) + 20) * 1000)),
+      new Promise(res => { el.onended = res; }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ((el.duration || 30) + 20) * 1000)),
     ]).catch(() => {});
     sp.disconnect(); src.disconnect();
-    try { v.muted = wasMuted; v.volume = wasVol; } catch (e) {}
+    try { el.muted = wasMuted; el.volume = wasVol; } catch (e) {}
     let n = 0;
     for (const c of chunks) n += c.length;
     if (!n) return null;
@@ -172,7 +182,8 @@ export async function captureFromVideoElement(v, onProgress, startAt = 0){
     for (const c of chunks) { out.set(c, off); off += c.length; }
     return { pcm: out, sr: ac.sampleRate };
   } finally {
-    try { v.pause(); } catch (e) {}
+    try { el.pause(); } catch (e) {}
+    if (el !== v) { try { el.remove(); } catch (e) {} }
     try { await ac.close(); } catch (e) {}
   }
 }
