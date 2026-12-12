@@ -129,6 +129,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
     const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; }, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
     state.transcript = tr.text || tr.segments.map(x => x.text).join(' ');
+    state.speechSegs = (tr.segments || []).map(x => ({ t0: +x.t0.toFixed(3), t1: +x.t1.toFixed(3) }));
     state.spec = specFromSegments(tr.segments, { mood: state.mood });
     // المقطع هو أساس الريل: نخلّي المواصفات تعرف إن الفيديو مرفوع (وإلا الصوت يضيع)
     state.spec.footage.src = 'upload';
@@ -976,6 +977,39 @@ function download(blob, name){
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 
+/* قص السكتات من زمن الكلام اللي الموديل طلعه:
+   بنجمّع الجمل اللي بينها وقفة قصيرة، وبنشيل الوقفات الطويلة بس،
+   وبنسيب هامش قبل وبعد كل جملة عشان أول كلمة وآخر كلمة مايتقطعوش. */
+function cutFromSpeech(segs, total, opts){
+  const minPause = Math.max(0.3, Number(opts.minPause) || 0.7);
+  const keep = Math.max(0.05, Math.min(0.5, Number(opts.keep == null ? 0.15 : opts.keep)));
+  const list = segs.slice().sort((a, b) => a.t0 - b.t0);
+  // نجمع الكلام المتصل (الوقفات الأقصر من الحد ما تتقصش)
+  const blocks = [];
+  for (const sg of list) {
+    const last = blocks[blocks.length - 1];
+    if (last && sg.t0 - last.end < minPause) last.end = Math.max(last.end, sg.t1);
+    else blocks.push({ start: sg.t0, end: sg.t1 });
+  }
+  const kept = [];
+  for (const b of blocks) {
+    const s = Math.max(0, b.start - keep);
+    const e = Math.min(total, b.end + keep);
+    const prev = kept[kept.length - 1];
+    if (prev && s <= prev.srcEnd) prev.srcEnd = Math.max(prev.srcEnd, e);
+    else kept.push({ srcStart: +s.toFixed(3), srcEnd: +e.toFixed(3) });
+  }
+  if (!kept.length) return null;
+  let out = 0;
+  kept.forEach(k => { k.outStart = +out.toFixed(3); out += k.srcEnd - k.srcStart; });
+  const cuts = [];
+  let cur = 0;
+  for (const k of kept) { if (k.srcStart > cur + 0.05) cuts.push({ start: cur, end: k.srcStart }); cur = k.srcEnd; }
+  if (cur < total - 0.05) cuts.push({ start: cur, end: total });
+  const saved = cuts.reduce((a, c) => a + (c.end - c.start), 0);
+  return { cuts, kept, saved: +saved.toFixed(3), total: +total.toFixed(3), out: +out.toFixed(3) };
+}
+
 /* بنودّي المعاينة على نفس اللحظة من المقطع الأصلي (بعد القص) */
 function seekPreviewTo(t){
   if (!state.video || !state.spec) return;
@@ -1017,7 +1051,16 @@ $('cut-silence').addEventListener('click', async () => {
     if (!state.silenceBase) state.silenceBase = { scenes: JSON.parse(JSON.stringify(state.spec.scenes)), duration: state.spec.meta.duration };
     const minPause = Number($('s-min').value) || 0.7;
     const keep = Number($('s-keep').value);
-    const r = analyzeSilences(src.pcm, src.sr, { minPause, keep });
+    // كشف الكلام من نتيجة التفريغ نفسه (الموديل هو اللي بيقول الكلام بيبدأ وينتهي فين)
+    let r = null;
+    if (state.speechSegs && state.speechSegs.length > 1) {
+      r = cutFromSpeech(state.speechSegs, src.pcm.length / src.sr, { minPause, keep });
+      r.source = 'asr';
+    }
+    if (!r || !r.cuts.length) {
+      r = analyzeSilences(src.pcm, src.sr, { minPause, keep });
+      r.source = 'energy';
+    }
     if (!r.cuts.length) {
       msg.textContent = 'مفيش سكتات أطول من ' + minPause + ' ثانية في المقطع.';
       btn.disabled = false;
@@ -1041,7 +1084,8 @@ $('cut-silence').addEventListener('click', async () => {
     $('t-all').textContent = r.out.toFixed(1);
     $('silence-undo').hidden = false;
     msg.className = 'msg';
-    msg.textContent = 'قصّينا ' + r.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + r.out.toFixed(1) + ' ثانية.';
+    msg.textContent = 'قصّينا ' + r.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + r.out.toFixed(1) + ' ثانية.'
+      + (r.source === 'asr' ? ' (على زمن الكلام اللي اتفك من المقطع)' : '');
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e && e.message ? e.message : 'مش قادر أقص السكتات.';
