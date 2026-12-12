@@ -176,3 +176,56 @@ export async function captureFromVideoElement(v, onProgress, startAt = 0){
     try { await ac.close(); } catch (e) {}
   }
 }
+
+/* فيديو المتصفح مش قادر يرسمه (زي HEVC) لكنه بيعرف يشغّله؟
+   بنعيد تسجيله من الستريم لصيغة المتصفح يقدر يرسمها. */
+export async function reencodeClip(v, onProgress){
+  if (!v || typeof v.captureStream !== 'function' || typeof MediaRecorder === 'undefined') return null;
+  let stream = null;
+  try { stream = v.captureStream(30); } catch (e) { return null; }
+  if (!stream || !stream.getVideoTracks().length) return null;
+
+  let ac = null;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      ac = new AC();
+      const src = ac.createMediaElementSource(v);
+      const dest = ac.createMediaStreamDestination();
+      src.connect(dest);
+      const at = dest.stream.getAudioTracks()[0];
+      if (at) stream.addTrack(at);
+      v.muted = false;
+      try { v.volume = 1; } catch (e) {}
+      await ac.resume();
+    }
+  } catch (e) { ac = null; }
+
+  const mimes = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  const mime = mimes.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || '';
+  if (!mime) { try { ac && ac.close(); } catch (e) {} return null; }
+
+  const chunks = [];
+  let rec;
+  try {
+    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+  } catch (e) { try { ac && ac.close(); } catch (e2) {} return null; }
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise(r => { rec.onstop = r; });
+  rec.start(250);
+  try {
+    try { v.currentTime = 0; } catch (e) {}
+    await v.play();
+    await Promise.race([
+      new Promise(r => { v.onended = r; }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ((v.duration || 30) + 25) * 1000)),
+    ]).catch(() => {});
+  } finally {
+    try { rec.stop(); } catch (e) {}
+    await stopped;
+    try { ac && ac.close(); } catch (e) {}
+  }
+  if (!chunks.length) return null;
+  if (onProgress) onProgress(1);
+  return new Blob(chunks, { type: mime.indexOf('mp4') > -1 ? 'video/mp4' : 'video/webm' });
+}
