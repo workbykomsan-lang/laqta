@@ -27,6 +27,11 @@
   </div>
 </header>
 
+<nav class="sections" id="sections" aria-label="الأقسام">
+  <button class="secbtn is-on" data-section="video">تعديل فيديو</button>
+  <button class="secbtn" data-section="motion">موشن جرافيك</button>
+</nav>
+
 <nav class="steps" id="steps" aria-label="الخطوات">
   <button class="step is-on" data-step="script"><i>1</i><span>اكتب</span></button>
   <button class="step" data-step="chat"><i>2</i><span>عدّل</span></button>
@@ -35,7 +40,18 @@
 
 <main>
 
-<!-- ───────────── 1 · اكتب ───────────── -->
+<!-- ───────────── قسم الفيديو · ارفع ───────────── -->
+<section class="panel" id="panel-video">
+  <h1>ارفع فيديو وعدّله</h1>
+  <p class="lead">ارفع مقطع من موبايلك، حرّك الصورة وقرّبها، ونزّله جاهز 1080×1920.</p>
+  <label class="btn primary big filebtn" style="position:relative">ارفع فيديو<input type="file" id="vid-in2" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
+  <div class="progress" id="vid2-prog" hidden><div class="bar" id="vid2-bar"></div></div>
+  <div class="hint" id="vid2-file"></div>
+  <div class="msg" id="vid2-msg"></div>
+  <p class="hint">أحسن صيغة MP4 (H.264). فيديو الآيفون بصيغة HEVC ممكن المتصفح ميقدرش يعرضه.</p>
+</section>
+
+<!-- ───────────── قسم الموشن · 1 · اكتب ───────────── -->
 <section class="panel is-on" id="panel-script">
   <h1>اكتب اللي عايز تقوله</h1>
   <p class="lead">سطرين أو تلاتة كفاية. هنقسّمهم مشاهد ونطلع ريل جاهز.</p>
@@ -69,11 +85,6 @@
   <div class="msg err" id="script-msg"></div>
   <button class="btn primary big" id="to-chat">اعمل الريل</button>
 
-  <div class="vidcard">
-    <b>أو عندك فيديو بتتكلم فيه؟</b>
-    <p class="hint">ارفع مقطع قصير (لحد دقيقتين)، نسمع الكلام ونعملك ريل بكلماتك. لو الفيديو طويل هنقولك.</p>
-    <label class="btn ghost wide filebtn">ارفع فيديو نجيب منه الكلام<input type="file" id="vid-in" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
-    <div class="progress" id="vid-prog" hidden><div class="bar" id="vid-bar"></div></div>
     <div class="hint" id="vid-file"></div>
     <div class="msg" id="vid-msg"></div>
   </div>
