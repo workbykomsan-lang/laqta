@@ -2,7 +2,7 @@
    مفيش Math.random ولا Date.now ولا أي حالة خارجية: نفس t = نفس البكسل. */
 
 import { FONTS } from './spec.js';
-import { drawVisual, pickVisual } from './visuals.js';
+import { drawVisual, pickVisual, pickMeaningVisual } from './visuals.js';
 
 export const W = 1080, H = 1920;
 
@@ -247,7 +247,7 @@ function drawScene(ctx, sc, spec, t, assets){
   if (layout === 'circle') box = { x: 84, y: 820, w: W - 168, h: 800 };
 
   // شكل المشهد: أيقونة ماركة أو واجهة مرسومة، والنص بيتزح تحته
-  const vis = sc.visual === null ? null : (sc.visual || pickVisual(sc.text));
+  const vis = sc.visual === null ? null : (sc.visual || pickMeaningVisual(sc.text) || pickVisual(sc.text));
   let visH = 0;
   if (vis) {
     const vp = clamp(lt / Math.max(0.18, mo.inDur * 0.9));
