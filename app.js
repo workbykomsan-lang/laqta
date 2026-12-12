@@ -900,6 +900,44 @@ function download(blob, name){
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 
+/* حفظ اللقطة اللي في المعاينة كصورة كاملة 1080×1920 */
+$('save-frame').addEventListener('click', async () => {
+  if (!state.spec) return;
+  const btn = $('save-frame');
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = 'بجهّز الصورة…';
+  try {
+    await ensureFonts();
+    const blob = await exportPNG(state.spec, state.t, { video: state.video });
+    if (!blob) throw new Error('مش قادر أطلع الصورة');
+    const name = 'laqta-frame-' + Math.round(state.t * 10) + '.png';
+    download(blob, name);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.textContent = '⬇ احفظ الصورة تاني';
+    a.className = 'btn ghost';
+    $('export-out').innerHTML = '';
+    $('export-out').appendChild(a);
+    $('export-msg').className = 'msg';
+    $('export-msg').textContent = 'الصورة جاهزة (1080×1920). لو مش نزلت لوحدها، اضغط الزرار تحت.';
+  } catch (e) {
+    $('export-msg').className = 'msg err';
+    $('export-msg').textContent = 'مش قادر أطلع الصورة: ' + (e && e.message ? e.message : e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+});
+
+/* الصفحة لما ترجع من الخلفية الكانفس بيتفضّى على أندرويد، فبنعيد الرسم */
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.spec) { ensureFonts().then(() => drawAt(state.t)); }
+});
+window.addEventListener('pageshow', () => { if (state.spec) ensureFonts().then(() => drawAt(state.t)); });
+window.addEventListener('resize', () => { if (state.spec) drawAt(state.t); });
+
 $('export').addEventListener('click', async () => {
   if (!state.spec || state.busy) return;
   state.busy = true;
