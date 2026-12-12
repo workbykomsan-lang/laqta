@@ -4,7 +4,7 @@ import { parseScript, applyCommand, normalize, summarize, segment, words, VERSIO
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
-import { audioFromFile, wavBase64, MAX_SECONDS, captureFromVideoElement } from './transcribe.js';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement } from './transcribe.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -145,11 +145,34 @@ if (vidIn) vidIn.addEventListener('change', async e => {
     if (!pcm || !pcm.length) throw new Error('مفيش صوت في الفيديو ده. صوّر مقطع فيه كلام.');
 
     stage = 'تحويل الكلام';
-    if (bar) bar.style.width = '100%';
-    vidSay('سمعت الفيديو، بكتب الكلام دلوقتي… ده بياخد نص دقيقة، سيب الصفحة مفتوحة.');
-    const res = await transcribeAudio(wavBase64(pcm, 16000), { duration: pcm.length / 16000 });
-    const clipSecs = Number(res.seconds) || pcm.length / 16000;
-    const lines = (res.segments || []).map(x => x.text).filter(Boolean);
+    if (bar) bar.style.width = '0%';
+    // الفيديو الطويل بيتقسّم لمقاطع، وكل مقطع بيتبعت لوحده
+    const sr = 16000;
+    const totalSecs = pcm.length / sr;
+    const chunkSamples = CHUNK_SECONDS * sr;
+    const overlapSamples = Math.round(0.35 * sr);
+    const parts = [];
+    for (let off = 0; off < pcm.length; off += chunkSamples) {
+      parts.push({ start: off / sr, pcm: pcm.subarray(off, Math.min(pcm.length, off + chunkSamples + overlapSamples)) });
+    }
+    const allSegs = [];
+    let clipSecs = totalSecs;
+    for (let i = 0; i < parts.length; i++) {
+      vidSay('بفك كلام الفيديو… الجزء ' + (i + 1) + ' من ' + parts.length + ' (كل جزء بياخد نص دقيقة).');
+      if (bar) bar.style.width = Math.round((i / parts.length) * 100) + '%';
+      const res = await transcribeAudio(wavBase64(parts[i].pcm, sr), { duration: parts[i].pcm.length / sr });
+      clipSecs = Number(res.seconds) || clipSecs;
+      (res.segments || []).forEach(sg => {
+        const t0 = sg.t0 + parts[i].start;
+        const t1 = sg.t1 + parts[i].start;
+        // نتجاهل تكرار آخر المقطع مع أول اللي بعده
+        if (i > 0 && t0 < parts[i].start + 0.2) return;
+        allSegs.push({ t0, t1, text: sg.text });
+      });
+      if (bar) bar.style.width = Math.round(((i + 1) / parts.length) * 100) + '%';
+    }
+    const res = { segments: allSegs, seconds: totalSecs };
+    const lines = allSegs.map(x => x.text).filter(Boolean);
     if (!lines.length) throw new Error('مسمعتش كلام واضح في الفيديو. اتكلم أقرب للموبايل وجرّب تاني.');
 
     $('script').value = res.text || lines.join('\n');
