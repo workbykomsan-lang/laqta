@@ -4,7 +4,7 @@ import { parseScript, applyCommand, normalize, summarize, segment, words, VERSIO
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement } from './transcribe.js';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip } from './transcribe.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -681,10 +681,8 @@ function videoHasFrame(v){
   } catch (e) { return false; }
 }
 
-$('footage').addEventListener('change', async e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  const url = URL.createObjectURL(f);
+/* تحميل مقطع كأساس للريل، مع محاولة إصلاح الصيغة لو المتصفح مش قادر يرسمه */
+function loadFootage(f, url, depth){
   const v = document.createElement('video');
   v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
   v.addEventListener('loadedmetadata', async () => {
@@ -704,8 +702,18 @@ $('footage').addEventListener('change', async e => {
       lockVoiceForUpload(true);
       if (state.spec) state.spec.footage.src = 'upload';
       $('footage-info').textContent += ' — ظاهر ورا الكلام ✓';
-    } else {
-      // الفيديو مش مقروء (غالبًا HEVC من الآيفون): منسيبش ريل يتنزّل من غيره
+      if ($('export-msg')) { $('export-msg').className = 'msg'; $('export-msg').textContent = ''; }
+    } else if (depth === 0) {
+      // المتصفح مش قادر يرسم الفيديو (HEVC مثلًا) لكنه ممكن يشغّله: نعيد تسجيله بصيغة مقروءة
+      $('footage-info').textContent += ' — بصحّح صيغة الفيديو… سيب الصفحة مفتوحة.';
+      try {
+        const fixed = await reencodeClip(v, p => { $('footage-info').textContent = 'بحوّل الفيديو… ' + Math.round(p * 100) + '%'; });
+        if (fixed && fixed.size > 1000) {
+          const url2 = URL.createObjectURL(fixed);
+          loadFootage(new File([fixed], (f.name || 'clip') + '.mp4', { type: fixed.type }), url2, depth + 1);
+          return;
+        }
+      } catch (e) {}
       if (state.spec) state.spec.footage.src = 'none';
       lockVoiceForUpload(false);
       $('footage-info').textContent += ' — المتصفح مش قادر يعرض الفيديو ده (غالبًا HEVC من الآيفون). حوّله MP4 (H.264) من إعدادات الكاميرا أو من تطبيق تحويل، أو ارفع مقطع تاني.';
@@ -713,12 +721,23 @@ $('footage').addEventListener('change', async e => {
         $('export-msg').className = 'msg err';
         $('export-msg').textContent = 'الفيديو ده مش مقروء في المتصفح، فمش هينزل في الريل. ارفع مقطع MP4 (H.264).';
       }
+    } else {
+      if (state.spec) state.spec.footage.src = 'none';
+      lockVoiceForUpload(false);
+      $('footage-info').textContent += ' — لسه مش مقروء بعد التحويل. جرّب مقطع MP4 (H.264).';
     }
     drawAt(state.t);
   });
   v.addEventListener('error', () => { $('footage-info').textContent = 'المتصفح مش قادر يقرا الفيديو ده — جرّب MP4 (H.264).'; });
   v.load();
+}
+
+$('footage').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  loadFootage(f, URL.createObjectURL(f), 0);
 });
+
 ['f-layout', 'f-zoom', 'f-start', 'f-scope'].forEach(id => {
   $(id).addEventListener('input', () => {
     if (!state.spec) return;
