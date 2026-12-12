@@ -169,7 +169,7 @@ if (vidIn) vidIn.addEventListener('change', async e => {
   } catch (err) {
     stage = '';
     const m = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
-    vidSay(m + ' — جرّب فيديو تاني، أو اكتب كلامك بإيدك فوق.', 'err');
+    vidSay(m, 'err');
   } finally {
     clearTimeout(watch);
     if (prog) prog.hidden = true;
