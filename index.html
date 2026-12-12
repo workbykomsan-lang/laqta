@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Changa:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612122044">
+<link rel="stylesheet" href="styles.css?v=202612122200">
 </head>
 <body>
 
@@ -140,6 +140,11 @@
 
   <div class="stagewrap">
     <canvas id="stage" width="1080" height="1920" aria-label="معاينة الريل"></canvas>
+    <div class="stage-load" id="stage-load" hidden aria-live="polite">
+      <div class="sl-step" id="stage-load-step">بنجهّز…</div>
+      <div class="sl-track"><div class="sl-bar" id="stage-load-bar"></div></div>
+      <div class="sl-pct" id="stage-load-pct"></div>
+    </div>
   </div>
   <div class="row" id="frame-tools" hidden>
     <span class="hint" id="stage-hint">اسحب الصورة تحط وشك، وقرّب بإصبعين</span>
@@ -188,7 +193,6 @@
     <summary>عايز وشك في الريل؟</summary>
     <p class="hint" id="foot-hint">ارفع مقطع من موبايلك، وهنحطه في إطار تحت الكلام. اسحب بإصبعك تحرّك الصورة، وقرّب بإصبعين تكبّرها.</p>
     <label class="btn ghost filebtn wide" id="foot-upload">ارفع فيديو يتحط في الريل<input type="file" id="footage" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
-    <button class="btn ghost wide" type="button" id="foot-change" hidden>غيّر الفيديو</button>
     <div id="footage-info" class="hint"></div>
     <div class="grid2" id="footage-controls" hidden>
       <label class="field"><span>مكان الفيديو</span>
@@ -202,13 +206,6 @@
       <label class="field"><span>حجم الصورة</span>
         <input type="range" id="f-zoom" min="100" max="240" value="115">
       </label>
-      <label class="field"><span>يبدأ من ثانية</span><input type="number" id="f-start" value="0" min="0" step="0.1"></label>
-      <label class="field"><span>يظهر في</span>
-        <select id="f-scope">
-          <option value="all">كل المشاهد</option>
-          <option value="talk">مشاهد الكلام</option>
-        </select>
-      </label>
     </div>
   </details>
 
@@ -221,6 +218,6 @@
   <p>لقطة — الريل بيتعمل جوه متصفحك. الكلام بيتحوّل لمواصفات على سيرفر خاص بينا وبس، ومفيش تخزين.</p>
 </footer>
 
-<script type="module" src="app.js?v=202612122044"></script>
+<script type="module" src="app.js?v=202612122200"></script>
 </body>
 </html>
