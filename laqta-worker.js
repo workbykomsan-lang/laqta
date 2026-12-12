@@ -8,12 +8,12 @@
      TOKENS         (Text)    {"ahmed":"lq_xxx","customer2":"lq_yyy"} أو "lq_xxx,lq_yyy"
      DAILY_CAP      (Text)    أقصى طلب لكل توكن في اليوم (افتراضي 40)
      ALLOWED_ORIGIN (Text)    https://workbykomsan-lang.github.io
-     MODEL          (Text)    gemini-2.5-flash
+     MODEL          (Text)    gemini-3.5-flash-lite
    KV (اختياري لكن مفضل): اربط namespace باسم USAGE لتخزين العدّاد.
 */
 
 const DEFAULT_ORIGIN = 'https://workbykomsan-lang.github.io';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_CAP = 40;
 
 const CONTRACT = `المخطط (spec) — JSON واحد بس، من غير أي شرح قبله أو بعده:
