@@ -65,8 +65,8 @@
 
   <div class="vidcard">
     <b>أو عندك فيديو بتتكلم فيه؟</b>
-    <p class="hint">ارفع مقطع قصير (لحد دقيقتين)، نسمع الكلام ونعملك ريل بكلماتك.</p>
-    <label class="btn ghost wide filebtn">اختار فيديو<input type="file" id="vid-in" accept="video/*" hidden></label>
+    <p class="hint">ارفع مقطع قصير (لحد دقيقتين)، نسمع الكلام ونعملك ريل بكلماتك. لو الفيديو طويل هنقولك.</p>
+    <label class="btn ghost wide filebtn">اختار فيديو<input type="file" id="vid-in" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
     <div class="progress" id="vid-prog" hidden><div class="bar" id="vid-bar"></div></div>
     <div class="msg" id="vid-msg"></div>
   </div>
@@ -145,7 +145,7 @@
   <details class="adv" id="foot-box">
     <summary>عايز وشك في الريل؟</summary>
     <p class="hint">ارفع مقطع من موبايلك، وهنحطه في إطار تحت الكلام.</p>
-    <label class="btn ghost filebtn wide">اختار فيديو<input type="file" id="footage" accept="video/*" hidden></label>
+    <label class="btn ghost filebtn wide">اختار فيديو<input type="file" id="footage" accept="video/*,video/mp4,video/quicktime" class="filehid"></label>
     <div id="footage-info" class="hint"></div>
     <div class="grid2" id="footage-controls" hidden>
       <label class="field"><span>مكان الفيديو</span>
