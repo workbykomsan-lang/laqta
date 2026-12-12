@@ -47,7 +47,7 @@ function estDur(){
   $('script-words').textContent = n;
   $('script-dur').textContent = Math.max(0, Math.round(n / state.pace * 10) / 10);
 }
-$('script').addEventListener('input', estDur);
+$('script').addEventListener('input', () => { estDur(); saveLast(); });
 document.querySelectorAll('#mood-chips .chip').forEach(c => c.addEventListener('click', () => {
   document.querySelectorAll('#mood-chips .chip').forEach(x => { x.classList.remove('is-on'); x.setAttribute('aria-pressed', 'false'); });
   c.classList.add('is-on');
@@ -77,39 +77,82 @@ $('to-chat').addEventListener('click', async () => {
   await analyze(text);
 });
 
-/* فيديو → كلام → ريل */
+/* فيديو → كلام → ريل. كل خطوة بتقول اللي بيحصل، وأي فشل بيطلع برسالة عربية واضحة. */
+const LS_LAST = 'laqta.last.v1';
+
+function saveLast(){
+  try {
+    localStorage.setItem(LS_LAST, JSON.stringify({ script: $('script').value, spec: state.spec || null, at: Date.now() }));
+  } catch (e) {}
+}
+
+function vidSay(t, cls){
+  const m = $('vid-msg');
+  if (!m) return;
+  m.className = 'msg' + (cls ? ' ' + cls : '');
+  m.textContent = t;
+}
+
 const vidIn = $('vid-in');
 if (vidIn) vidIn.addEventListener('change', async e => {
-  const f = e.target.files[0];
-  if (!f) return;
+  e.preventDefault();
+  const f = e.target.files && e.target.files[0];
+  if (!f) { vidSay('مفيش فيديو اتاختار. جرّب تاني.', 'err'); return; }
+
+  const mb = f.size / 1048576;
+  vidSay('اختارت «' + (f.name || 'فيديو') + '» — ' + mb.toFixed(1) + ' ميجا. بجهّزه…');
+  try { vidIn.value = ''; } catch (e2) {}
+
+  if (mb > 220) {
+    vidSay('الفيديو كبير (' + Math.round(mb) + ' ميجا). صوّر مقطع أقصر من دقيقتين وجرّب تاني.', 'err');
+    return;
+  }
+
   const msg = $('vid-msg'), prog = $('vid-prog'), bar = $('vid-bar');
-  prog.hidden = false; bar.style.width = '0';
-  msg.className = 'msg'; msg.textContent = 'بسمع الفيديو…';
+  if (prog) { prog.hidden = false; if (bar) bar.style.width = '0'; }
+
+  // لو الخطوة علّقت، منسيبش الشاشة ساكتة
+  let stage = 'الفيديو';
+  const watch = setTimeout(() => {
+    if (stage) vidSay('خد وقت أكتر من المتوقع في ' + stage + '. لو الفيديو طويل أو صيغته غريبة، جرّب مقطع أقصر أو MP4.', 'err');
+  }, 30000);
+
   try {
-    const pcm = await audioFromFile(f, p => { bar.style.width = Math.round(p * 100) + '%'; });
-    bar.style.width = '100%';
-    msg.textContent = 'بسمع كلامك وبكتبه… ده بياخد نص دقيقة، سيب الصفحة مفتوحة.';
+    stage = 'قراية الصوت';
+    vidSay('بقرا الصوت من الفيديو…');
+    const pcm = await audioFromFile(f, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
+    if (!pcm || !pcm.length) throw new Error('مفيش صوت في الفيديو ده. صوّر مقطع فيه كلام.');
+
+    stage = 'تحويل الكلام';
+    if (bar) bar.style.width = '100%';
+    vidSay('بسمع كلامك وبكتبه… ده بياخد نص دقيقة، سيب الصفحة مفتوحة.');
     const res = await transcribeAudio(wavBase64(pcm, 16000), { duration: pcm.length / 16000 });
     const clipSecs = Number(res.seconds) || pcm.length / 16000;
     const lines = (res.segments || []).map(x => x.text).filter(Boolean);
+    if (!lines.length) throw new Error('مسمعتش كلام واضح في الفيديو. اتكلم أقرب للموبايل وجرّب تاني.');
+
     $('script').value = res.text || lines.join('\n');
     estDur();
     state.spec = specFromSegments(res.segments, { mood: state.mood });
     state.specBase = null; state.voice = null; state.voiceSegs = null; state.voiceStale = false;
     renderSpec();
+    saveLast();
     go('chat');
     $('chat').innerHTML = '';
     bubble('سمعت الفيديو (' + Math.round(clipSecs) + ' ثانية)، طلعت ' + res.segments.length + ' سطر.');
     bubble('دي كلماتك بالظبط. عدّلها من خانة «اكتب» أو قولي هنا تغيّر إيه.');
     chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
-    msg.textContent = '';
+    vidSay('');
+    stage = '';
     if ($('voice-on') && $('voice-on').checked) makeVoice(true);
   } catch (err) {
-    msg.className = 'msg err';
-    msg.textContent = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده';
+    stage = '';
+    const m = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
+    vidSay(m + ' — جرّب فيديو تاني، أو اكتب كلامك بإيدك فوق.', 'err');
   } finally {
-    prog.hidden = true; bar.style.width = '0';
-    try { vidIn.value = ''; } catch (e2) {}
+    clearTimeout(watch);
+    if (prog) prog.hidden = true;
+    if (bar) bar.style.width = '0';
   }
 });
 
@@ -485,6 +528,20 @@ $('export').addEventListener('click', async () => {
 /* ───────── إقلاع ───────── */
 (async function boot(){
   await ensureFonts();
+  // لو المتصفح أعاد تحميل الصفحة (بيحصل على الموبايل مع فيديو كبير) نرجّع آخر شغل
+  try {
+    const raw = localStorage.getItem(LS_LAST);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved.script === 'string' && saved.script.trim() && !$('script').value) {
+        $('script').value = saved.script;
+        if (saved.spec && Array.isArray(saved.spec.scenes) && saved.spec.scenes.length) {
+          try { state.spec = validateSpec(saved.spec); renderSpec(); } catch (e) { state.spec = null; }
+        }
+        estDur();
+      }
+    }
+  } catch (e) {}
   fontsReady = true;
   estDur();
   deviceId();
