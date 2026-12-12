@@ -156,12 +156,16 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       const dur = state.cutInfo ? state.cutInfo.out : Math.min(90, Math.max(1, loaded.duration));
       state.spec.meta.duration = +dur.toFixed(3);
       if (state.cutInfo) state.spec.footage.cuts = state.cutInfo.kept;
-      const n = state.spec.scenes.length;
-      state.spec.scenes.forEach((sc, i) => { sc.t0 = +(dur * i / n).toFixed(3); sc.t1 = +(dur * (i + 1) / n).toFixed(3); });
+      // الزمن جاي من الكلام نفسه؛ بس بنلزّقه على أول كلمة مسموعة فعلاً
+      snapScenesToAudio(state.spec, state.clipCut ? state.clipCut.pcm : null, sr0 || 48000);
+      // آخر مشهد يوصل لآخر الريل
+      const lastSc = state.spec.scenes[state.spec.scenes.length - 1];
+      if (lastSc) lastSc.t1 = +dur.toFixed(3);
       renderSpec();
     }
     saveLast();
     drawAt(Math.min(0.4, (state.spec.meta.duration || 1) / 2));
+    renderTemplates();
     if (msg) { msg.className = 'msg'; msg.textContent = 'جاهز: ' + state.spec.scenes.length + ' مشهد من كلامك.'; }
     state.transcribing = false;
   } catch (err) {
@@ -574,6 +578,7 @@ function renderTemplates(){
       state.themeId = id;
       applyTheme();
       strip.querySelectorAll('.tpl').forEach(x => x.classList.toggle('is-on', x.dataset.theme === id));
+      try { btn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {}
       renderSpec();
       seekPreviewTo(state.t);
       drawAt(state.t);
@@ -1097,7 +1102,11 @@ $('clean-audio').addEventListener('click', async () => {
     state.cleanBase = true;
     $('clean-undo').hidden = false;
     msg.className = 'msg';
-    msg.textContent = 'الصوت اتنضّف: الضوضاء نزلت من ' + before + ' لـ ' + after + ' ديسيبل، ومستوى الكلام زي ما هو.';
+    state.cleanStats = { before, after };
+    const drop = before - after;
+    msg.textContent = drop >= 6
+      ? 'الصوت بقى أنضف: ضوضاء الخلفية اختفت تقريبًا، وصوتك زي ما هو.'
+      : 'الصوت اتنضّف شوية. المقطع ده أصلاً مفيهوش ضوضاء كتير.';
     await rebuildReel();
   } catch (e) {
     msg.className = 'msg err';
@@ -1131,10 +1140,12 @@ function snapScenesToAudio(spec, pcm, sr){
   const thr = Math.max(floor * 3, loud * 0.10);
   const active = i => i >= 0 && i < n && rms[i] > thr;
   spec.scenes.forEach(sc => {
-    let a = Math.max(0, Math.round(sc.t0 / step));
-    let b = Math.min(n - 1, Math.round(sc.t1 / step));
-    while (a < b && !active(a)) a++;
-    while (b > a && !active(b)) b--;
+    const lo = Math.max(0, Math.round((sc.t0 - 0.25) / step));
+    const hi = Math.min(n - 1, Math.round((sc.t1 + 0.25) / step));
+    let a = Math.max(lo, Math.round(sc.t0 / step));
+    let b = Math.min(hi, Math.round(sc.t1 / step));
+    while (a < hi && !active(a)) a++;
+    while (b > lo && !active(b)) b--;
     if (a < b) { sc.t0 = +(a * step).toFixed(3); sc.t1 = +(Math.min(n - 1, b + 1) * step).toFixed(3); }
   });
   // من غير فجوات: كل مشهد بيوصل لبداية اللي بعده، والأخير للنهاية
@@ -1174,6 +1185,7 @@ async function rebuildReel(){
   if ($('t-all')) $('t-all').textContent = state.spec.meta.duration.toFixed(1);
   seekPreviewTo(Math.min(state.t, state.spec.meta.duration - 0.1));
   drawAt(state.t);
+  renderTemplates();
   if (c && $('silence-msg')) $('silence-msg').textContent = 'قصّينا ' + c.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + c.out.toFixed(1) + ' ثانية.';
 }
 
