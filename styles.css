@@ -285,3 +285,21 @@ details:not([open]) > *:not(summary){display:none !important}
 
 /* حواف الشريط بتتلاشى بدل ما تقطع مصغّرة */
 .tpl-strip{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 16px,#000 calc(100% - 16px),transparent 100%);mask-image:linear-gradient(to right,transparent 0,#000 16px,#000 calc(100% - 16px),transparent 100%)}
+
+/* شريط التقدّم جوه إطار المعاينة — شكل واحد لكل العمليات الطويلة */
+.stagewrap{position:relative}
+.stage-load{
+  position:absolute;left:8px;right:8px;bottom:8px;z-index:6;
+  background:rgba(3,20,14,.86);border:1px solid rgba(254,199,0,.35);border-radius:14px;
+  padding:9px 11px 10px;display:grid;gap:7px;
+  box-shadow:0 6px 18px rgba(0,0,0,.35);backdrop-filter:blur(3px);
+  transition:opacity .28s ease, transform .28s ease;
+}
+.stage-load .sl-step{font-size:12.5px;line-height:1.35;color:#F6EFD8;font-weight:600}
+.stage-load .sl-track{height:7px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
+.stage-load .sl-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--yellow),#FFE873);transition:width .25s ease}
+.stage-load .sl-pct{font-size:11px;color:#CFC7AC;text-align:left;min-height:0}
+.stage-load .sl-pct:empty{display:none}
+.stage-load.is-indet .sl-bar{width:38%!important;animation:slmove 1.15s ease-in-out infinite}
+@keyframes slmove{0%{margin-left:-38%}100%{margin-left:100%}}
+.stage-load.is-done{opacity:0;transform:translateY(6px)}
