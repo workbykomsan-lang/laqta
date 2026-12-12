@@ -7,6 +7,7 @@ import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio }
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122044';
 import { probeAudio, describeAudio } from './probe.js?v=202612122044';
 import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122044';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122044';
 import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612122044';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122044';
 
@@ -129,17 +130,32 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
     const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; }, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
     state.transcript = tr.text || tr.segments.map(x => x.text).join(' ');
-    state.speechSegs = (tr.segments || []).map(x => ({ t0: +x.t0.toFixed(3), t1: +x.t1.toFixed(3) }));
-    state.spec = specFromSegments(tr.segments, { mood: state.mood });
+    state.speechSegs = (tr.segments || []).map(x => ({ t0: +x.t0.toFixed(3), t1: +x.t1.toFixed(3), text: x.text }));
+    /* الترتيب: بنقص السكتات الأول على الصوت والزمن، وبعدين بنبني الكابشن
+       من الكلام على الزمن المقصوص نفسه، فاللي مكتوب يطابق اللي في الريل. */
+    const clipDur = loaded.duration > 0.5 ? Math.min(90, loaded.duration) : 0;
+    const sr0 = state.clipAudio && state.clipAudio.buf ? state.clipAudio.buf.sampleRate : 0;
+    let segsForSpec = state.speechSegs;
+    state.cutInfo = null;
+    if (clipDur && sr0) {
+      const c = buildCut(state.clipAudio.buf, sr0, state.speechSegs, clipDur, silenceOpts());
+      if (c) {
+        state.cutInfo = c;
+        state.clipCut = { pcm: c.pcm, sr: sr0, kept: c.kept, saved: c.saved };
+        segsForSpec = mapSegsToCut(state.speechSegs, c.kept);
+      }
+    }
+    state.spec = specFromSegments(segsForSpec.length ? segsForSpec : tr.segments, { mood: state.mood });
     // المقطع هو أساس الريل: نخلّي المواصفات تعرف إن الفيديو مرفوع (وإلا الصوت يضيع)
     state.spec.footage.src = 'upload';
     lockVoiceForUpload(true);
     state.voice = null; state.voiceSegs = null; state.voiceStale = false; state.specBase = null;
     renderSpec();
-    // نرجّع طول الريل لطول المقطع
+    // نرجّع طول الريل لطول المقطع (أو الطول بعد قص السكتات)
     if (loaded.duration > 0.5) {
-      const dur = Math.min(90, Math.max(1, loaded.duration));
+      const dur = state.cutInfo ? state.cutInfo.out : Math.min(90, Math.max(1, loaded.duration));
       state.spec.meta.duration = +dur.toFixed(3);
+      if (state.cutInfo) state.spec.footage.cuts = state.cutInfo.kept;
       const n = state.spec.scenes.length;
       state.spec.scenes.forEach((sc, i) => { sc.t0 = +(dur * i / n).toFixed(3); sc.t1 = +(dur * (i + 1) / n).toFixed(3); });
       renderSpec();
@@ -1010,6 +1026,30 @@ function cutFromSpeech(segs, total, opts){
   return { cuts, kept, saved: +saved.toFixed(3), total: +total.toFixed(3), out: +out.toFixed(3) };
 }
 
+/* إعدادات القص من الاختيارات اللي على الشاشة */
+function silenceOpts(){
+  return { minPause: Number(($('s-min') || {}).value) || 0.7, keep: Number(($('s-keep') || {}).value) };
+}
+
+/* زمن الكلام بعد القص: كل مقطع بيتحرك للزمن الجديد */
+function mapSegsToCut(segs, kept){
+  return segs.map(sg => ({ ...sg, t0: +remapTime(sg.t0, kept).toFixed(3), t1: +remapTime(sg.t1, kept).toFixed(3) }))
+    .filter(sg => sg.t1 - sg.t0 > 0.15);
+}
+
+/* القص: بيتاخد الصوت (المنضّف أو الأصلي) وزمن الكلام، ويرجّع صوت مقصوص + نوافذ الزمن */
+function buildCut(buf, sr, segs, total, opts){
+  const ch = buf.numberOfChannels;
+  const mono = new Float32Array(buf.length);
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < buf.length; i++) mono[i] += d[i] / ch; }
+  let r = null;
+  if (segs && segs.length > 1) { r = cutFromSpeech(segs, total, opts); r.source = 'asr'; }
+  if (!r || !r.cuts.length) { r = analyzeSilences(mono, sr, opts); r.source = 'energy'; }
+  if (!r.cuts.length) return null;
+  r.pcm = cutPcm(mono, sr, r.kept);
+  return r;
+}
+
 /* بنودّي المعاينة على نفس اللحظة من المقطع الأصلي (بعد القص) */
 function seekPreviewTo(t){
   if (!state.video || !state.spec) return;
@@ -1029,14 +1069,112 @@ function seekPreviewTo(t){
 }
 
 /* ───────── قص السكتات ───────── */
-async function clipMono(){
+async function clipMono(original){
   let a = state.clipAudio;
   if (!a && state.clipFile) { a = await decodeClipAudio(state.clipFile); if (a) state.clipAudio = a; }
   if (!a || !a.buf) return null;
   const src = a.buf, ch = src.numberOfChannels;
   const mono = new Float32Array(src.length);
   for (let c = 0; c < ch; c++) { const d = src.getChannelData(c); for (let i = 0; i < src.length; i++) mono[i] += d[i] / ch; }
+  if (!original && state.audioClean) return { pcm: state.audioClean.pcm, sr: src.sampleRate };
   return { pcm: mono, sr: src.sampleRate };
+}
+
+/* ───────── تنضيف الصوت ───────── */
+$('clean-audio').addEventListener('click', async () => {
+  const btn = $('clean-audio'), msg = $('clean-msg');
+  if (!state.spec) return;
+  btn.disabled = true;
+  msg.className = 'msg';
+  msg.textContent = 'بنشيل الضوضاء… سيب الصفحة مفتوحة.';
+  try {
+    const src = await clipMono(true);          // الأصل دايمًا
+    if (!src) throw new Error('مش قادر أقرا صوت المقطع.');
+    const before = noiseFloorDb(src.pcm, src.sr);
+    const clean = denoise(src.pcm, src.sr, 1.3);
+    const after = noiseFloorDb(clean, src.sr);
+    state.audioClean = { pcm: clean, sr: src.sr, before, after };
+    state.cleanBase = true;
+    $('clean-undo').hidden = false;
+    msg.className = 'msg';
+    msg.textContent = 'الصوت اتنضّف: الضوضاء نزلت من ' + before + ' لـ ' + after + ' ديسيبل، ومستوى الكلام زي ما هو.';
+    await rebuildReel();
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e && e.message ? e.message : 'مش قادر أنضّف الصوت.';
+  } finally { btn.disabled = false; }
+});
+
+$('clean-undo').addEventListener('click', async () => {
+  state.audioClean = null;
+  $('clean-undo').hidden = true;
+  $('clean-msg').textContent = 'رجّعنا الصوت الأصلي.';
+  await rebuildReel();
+});
+
+/* بنلزّق بداية ونهاية كل كابشن على الكلام الحقيقي في الصوت المقصوص،
+   عشان العنوان يظهر مع أول كلمة بالظبط مش قبلها بكتير. */
+function snapScenesToAudio(spec, pcm, sr){
+  if (!pcm || !pcm.length) return;
+  const step = 0.02, win = Math.round(step * sr);
+  const n = Math.floor(pcm.length / win);
+  if (!n) return;
+  const rms = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let j = 0; j < win; j++) { const v = pcm[i * win + j]; sum += v * v; }
+    rms[i] = Math.sqrt(sum / win);
+  }
+  const sorted = Array.from(rms).sort((a, b) => a - b);
+  const floor = sorted[Math.floor(n * 0.2)] || 0.0005;
+  const loud = sorted[Math.floor(n * 0.92)] || 0.02;
+  const thr = Math.max(floor * 3, loud * 0.10);
+  const active = i => i >= 0 && i < n && rms[i] > thr;
+  spec.scenes.forEach(sc => {
+    let a = Math.max(0, Math.round(sc.t0 / step));
+    let b = Math.min(n - 1, Math.round(sc.t1 / step));
+    while (a < b && !active(a)) a++;
+    while (b > a && !active(b)) b--;
+    if (a < b) { sc.t0 = +(a * step).toFixed(3); sc.t1 = +(Math.min(n - 1, b + 1) * step).toFixed(3); }
+  });
+  // من غير فجوات: كل مشهد بيوصل لبداية اللي بعده، والأخير للنهاية
+  for (let i = 0; i < spec.scenes.length - 1; i++) spec.scenes[i].t1 = spec.scenes[i + 1].t0;
+  if (spec.scenes.length) spec.scenes[spec.scenes.length - 1].t1 = +spec.meta.duration.toFixed(3);
+}
+
+/* بعد أي تغيير في الصوت: نقص السكتات من الأول، وبعدين نبني الكابشن من الزمن المقصوص */
+async function rebuildReel(){
+  if (!state.spec || !state.clipAudio || !state.speechSegs) return;
+  const sr = state.clipAudio.buf.sampleRate;
+  const total = state.clipAudio.buf.duration;
+  const baseBuf = state.clipAudio.buf;
+  const opts = silenceOpts();
+  let segs = state.speechSegs;
+  const c = buildCut(baseBuf, sr, state.speechSegs, total, opts);
+  if (c) {
+    if (state.audioClean) {
+      // القص على الصوت المنضّف
+      const keptPcm = cutPcm(state.audioClean.pcm, sr, c.kept);
+      state.clipCut = { pcm: keptPcm, sr, kept: c.kept, saved: c.saved };
+    } else {
+      state.clipCut = { pcm: c.pcm, sr, kept: c.kept, saved: c.saved };
+    }
+    state.cutInfo = c;
+    segs = mapSegsToCut(state.speechSegs, c.kept);
+  } else {
+    state.clipCut = null; state.cutInfo = null;
+  }
+  state.spec = specFromSegments(segs.length ? segs : state.speechSegs, { mood: state.mood });
+  state.spec.footage.src = 'upload';
+  state.spec.meta.duration = c ? +c.out.toFixed(3) : +total.toFixed(3);
+  if (c) state.spec.footage.cuts = c.kept;
+  snapScenesToAudio(state.spec, state.clipCut ? state.clipCut.pcm : null, sr);
+  lockVoiceForUpload(true);
+  renderSpec();
+  if ($('t-all')) $('t-all').textContent = state.spec.meta.duration.toFixed(1);
+  seekPreviewTo(Math.min(state.t, state.spec.meta.duration - 0.1));
+  drawAt(state.t);
+  if (c && $('silence-msg')) $('silence-msg').textContent = 'قصّينا ' + c.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + c.out.toFixed(1) + ' ثانية.';
 }
 
 $('cut-silence').addEventListener('click', async () => {
@@ -1046,52 +1184,19 @@ $('cut-silence').addEventListener('click', async () => {
   msg.className = 'msg';
   msg.textContent = 'بسمع المقطع وبشوف السكتات…';
   try {
-    const src = await clipMono();
-    if (!src) throw new Error('مش قادر أقرا صوت المقطع.');
-    if (!state.silenceBase) state.silenceBase = { scenes: JSON.parse(JSON.stringify(state.spec.scenes)), duration: state.spec.meta.duration };
-    const minPause = Number($('s-min').value) || 0.7;
-    const keep = Number($('s-keep').value);
-    // كشف الكلام من نتيجة التفريغ نفسه (الموديل هو اللي بيقول الكلام بيبدأ وينتهي فين)
-    let r = null;
-    if (state.speechSegs && state.speechSegs.length > 1) {
-      r = cutFromSpeech(state.speechSegs, src.pcm.length / src.sr, { minPause, keep });
-      r.source = 'asr';
+    if (!state.clipAudio) {
+      const src = await clipMono();
+      if (!src) throw new Error('مش قادر أقرا صوت المقطع.');
     }
-    if (!r || !r.cuts.length) {
-      r = analyzeSilences(src.pcm, src.sr, { minPause, keep });
-      r.source = 'energy';
-    }
-    if (!r.cuts.length) {
-      msg.textContent = 'مفيش سكتات أطول من ' + minPause + ' ثانية في المقطع.';
-      btn.disabled = false;
-      return;
-    }
-    const pcm = cutPcm(src.pcm, src.sr, r.kept);
-    state.clipCut = { pcm, sr: src.sr, saved: r.saved, kept: r.kept };
-    // المشاهد بتتحرك مع الزمن الجديد
-    const base = state.silenceBase;
-    state.spec.scenes = base.scenes.map(sc => ({
-      ...sc,
-      t0: +remapTime(sc.t0, r.kept).toFixed(3),
-      t1: +remapTime(sc.t1, r.kept).toFixed(3),
-    })).filter(sc => sc.t1 - sc.t0 > 0.2);
-    state.spec.meta.duration = +r.out.toFixed(3);
-    state.spec.footage.cuts = r.kept;
-    renderSpec();
-    if (state.t > r.out - 0.1) state.t = 0.35;
-    seekPreviewTo(state.t);
-    drawAt(state.t);
-    $('t-all').textContent = r.out.toFixed(1);
+    await rebuildReel();
+    const c = state.cutInfo;
+    if (!c || !c.cuts.length) msg.textContent = 'مفيش سكتات أطول من ' + silenceOpts().minPause + ' ثانية في المقطع.';
+    else msg.textContent = 'قصّينا ' + c.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + c.out.toFixed(1) + ' ثانية.';
     $('silence-undo').hidden = false;
-    msg.className = 'msg';
-    msg.textContent = 'قصّينا ' + r.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + r.out.toFixed(1) + ' ثانية.'
-      + (r.source === 'asr' ? ' (على زمن الكلام اللي اتفك من المقطع)' : '');
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e && e.message ? e.message : 'مش قادر أقص السكتات.';
-  } finally {
-    btn.disabled = false;
-  }
+  } finally { btn.disabled = false; }
 });
 
 $('silence-undo').addEventListener('click', () => {
