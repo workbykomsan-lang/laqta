@@ -226,10 +226,17 @@ export function specFromSegments(segs, opts = {}){
   const scenes = merged.map((x, i) => {
     const wc = words(x.text).length;
     const type = detectType(x.text, i, merged.length, wc);
-    // مشهد طويل بسبب سكوت في التسجيل يتقصّر: أقصى 6 ثواني للمشهد
-    const real = Math.min(6, Math.max(0.9, x.t1 - x.t0));
-    const t0 = +t.toFixed(3);
-    const t1 = +(t0 + real).toFixed(3);
+    // لو عندنا زمن كلام حقيقي، الكابشن بيمشي عليه (مش توزيع متساوي)
+    const hasReal = Number.isFinite(x.t0) && Number.isFinite(x.t1) && x.t1 > x.t0;
+    let t0, t1;
+    if (hasReal) {
+      t0 = +Math.max(t, x.t0).toFixed(3);
+      t1 = +Math.min(t0 + 6, Math.max(t0 + 0.6, x.t1)).toFixed(3);
+    } else {
+      const real = Math.min(6, Math.max(0.9, x.t1 - x.t0));
+      t0 = +t.toFixed(3);
+      t1 = +(t0 + real).toFixed(3);
+    }
     t = t1 + 0.02;
     return {
       id: 's' + (i + 1), t0, t1, type, text: x.text,
