@@ -3,6 +3,7 @@
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION } from './spec.js';
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
+import { analyzeWithModel, getConfig, saveConfig, clearConfig, hasToken, DEFAULT_ENDPOINT } from './llm.js';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -52,16 +53,43 @@ $('demo').addEventListener('click', () => {
   estDur();
 });
 
-$('to-chat').addEventListener('click', () => {
+$('to-chat').addEventListener('click', async () => {
   const text = $('script').value.trim();
   if (words(text).length < 3) return toastChat('اكتب سطرين على الأقل عشان أقدر أشتغل');
+  go('chat');
+  await analyze(text);
+});
+
+/* المحلّل: الموديل لو فيه مفتاح، وإلا (أو لو فشل) القواعد الثابتة */
+async function analyze(text, opts = {}){
+  const cfg = getConfig();
+  const useModel = cfg.token && cfg.token.length >= 6;
+
+  if (useModel) {
+    const b = bubble('بقرا السكريبت بالذكاء الاصطناعي…');
+    b.dataset.pending = '1';
+    try {
+      const res = await analyzeWithModel(text, { pace: state.pace, mood: state.mood });
+      b.remove();
+      state.spec = res.spec;
+      renderSpec();
+      bubble('الـ AI قرا السكريبت وقسّمه ' + res.spec.scenes.length + ' مشاهد على ' + Math.round(res.spec.meta.duration) + ' ثانية (' + res.provider + ' · ' + res.model + (res.cap ? ' · ' + res.used + '/' + res.cap + ' النهارده' : '') + ').');
+      bubble('المشاهد بقت بفهمه للكلام مش بقاعدة عدّ الكلمات. عدّل براحتك أو قول لي.');
+      chips(['جريء', 'نظيف', 'حماسي', 'خلي اللون برتقالي', 'شوف المواصفات']);
+      return;
+    } catch (e) {
+      b.remove();
+      bubble('التحليل بالـ AI ما اشتغلش: ' + (e && e.message ? e.message : e));
+      bubble('رجعت للمحلّل الثابت (قواعد، بدون AI) عشان متقفش. راجع التوكن في الإعدادات لو المشكلة فيه.');
+    }
+  }
+
   try {
     state.spec = parseScript(text, { pace: state.pace, mood: state.mood });
-  } catch (e) { return toastChat('مش قادر أقرأ السكريبت: ' + e.message); }
+  } catch (e) { return bubble('مش قادر أقرأ السكريبت: ' + e.message); }
   renderSpec();
-  startChat(text);
-  go('chat');
-});
+  startChat(text, !useModel);
+}
 
 /* ───────── شات ───────── */
 function bubble(text, who = 'a'){
@@ -91,8 +119,8 @@ function chips(list){
   $('chat').after(row);
 }
 
-function startChat(text){
-  $('chat').innerHTML = '';
+function startChat(text, clear = true){
+  if (clear) $('chat').innerHTML = '';
   const s = summarize(state.spec);
   bubble(`قريت السكريبت. طلعت ${s.scenes} مشاهد، المدة حوالي ${Math.round(s.duration)} ثانية، ${s.size} و${s.fps} إطار/ث.`);
   bubble('عملت أول نسخة من المواصفات: كل مشهد له مدة، نوع، خلفية، وكلمات مميزة بلون. المزاج اللي اخترته: ' + ({ bold: 'جريء', clean: 'نظيف', punch: 'حماسي' })[state.spec.motion.mood] + '.');
@@ -260,6 +288,38 @@ $('footage').addEventListener('change', async e => {
   });
 });
 
+/* ───────── إعدادات المفتاح ───────── */
+function syncSettingsUI(){
+  const cfg = getConfig();
+  $('token').value = cfg.token;
+  $('endpoint').value = cfg.endpoint || DEFAULT_ENDPOINT;
+  const on = cfg.token && cfg.token.length >= 6;
+  $('key-msg').textContent = on ? 'التوكن محفوظ على الجهاز — التحليل بالـ AI شغّال' : 'من غير توكن — المحلّل الثابت شغّال';
+  $('key-msg').className = 'msg';
+}
+$('save-key').addEventListener('click', () => {
+  const token = $('token').value.trim();
+  const endpoint = $('endpoint').value.trim() || DEFAULT_ENDPOINT;
+  if (token.length < 6) { $('key-msg').textContent = 'التوكن قصير أو فاضي'; $('key-msg').className = 'msg err'; return; }
+  saveConfig({ token, endpoint });
+  syncSettingsUI();
+});
+$('clear-key').addEventListener('click', () => {
+  clearConfig();
+  $('token').value = '';
+  $('endpoint').value = DEFAULT_ENDPOINT;
+  syncSettingsUI();
+});
+$('model-again').addEventListener('click', () => {
+  if (!state.spec) return toastChat('اكتب السكريبت الأول');
+  const text = $('script').value.trim();
+  if (!hasToken()) {
+    bubble('مفيش توكن محفوظ. افتح «توكن الوصول» في خطوة السكريبت وحط التوكن بتاعك، وبعدها اضغط الزرار ده تاني.');
+    return;
+  }
+  analyze(text);
+});
+
 /* ───────── تصدير ───────── */
 function download(blob, name){
   const a = document.createElement('a');
@@ -325,6 +385,7 @@ $('export-png').addEventListener('click', async () => {
   await ensureFonts();
   fontsReady = true;
   estDur();
+  syncSettingsUI();
   const wc = supportsWebCodecs();
   const note = $('export-note');
   if (!wc) {
