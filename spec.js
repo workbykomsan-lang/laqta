@@ -155,6 +155,68 @@ export function parseScript(text, opts = {}){
   });
 }
 
+
+/* بناء المواصفات من كلام مسموع: حدود المشاهد من زمن الكلام نفسه */
+export function specFromSegments(segs, opts = {}){
+  const mood = MOODS[opts.mood] ? opts.mood : 'bold';
+  const m = MOODS[mood];
+  const list = (segs || [])
+    .map(x => ({ t0: Number(x && x.t0) || 0, t1: Number(x && x.t1) || 0, text: clean(x && x.text) }))
+    .filter(x => x.text);
+  if (!list.length) throw new Error('مفيش كلام مفهوم في الفيديو');
+
+  // دمج المقاطع القصيرة جدًا مع اللي قبلها
+  const merged = [];
+  for (const x of list){
+    const prev = merged[merged.length - 1];
+    const short = (x.t1 - x.t0) < 0.9 || words(x.text).length < 3;
+    if (prev && short && (prev.text.length + x.text.length) < 90){
+      prev.text = prev.text + ' ' + x.text;
+      prev.t1 = Math.max(prev.t1, x.t1);
+    } else merged.push({ ...x });
+  }
+  // سقف 40 مشهد: ندمج الأقصر
+  while (merged.length > 40){
+    let idx = 0, best = Infinity;
+    for (let i = 0; i < merged.length - 1; i++){
+      const d = words(merged[i].text).length + words(merged[i + 1].text).length;
+      if (d < best){ best = d; idx = i; }
+    }
+    merged[idx].text += ' ' + merged[idx + 1].text;
+    merged[idx].t1 = merged[idx + 1].t1;
+    merged.splice(idx + 1, 1);
+  }
+
+  const theme = {
+    bg: PALETTE.green, ink: PALETTE.cream, accent: PALETTE.yellow, accent2: '#5BE49B',
+    display: 'Changa', text: 'IBM Plex Sans Arabic',
+  };
+  let t = 0;
+  const scenes = merged.map((x, i) => {
+    const wc = words(x.text).length;
+    const type = detectType(x.text, i, merged.length, wc);
+    const real = Math.max(0.9, x.t1 - x.t0);
+    const t0 = +t.toFixed(3);
+    const t1 = +(t0 + real).toFixed(3);
+    t = t1 + 0.02;
+    return {
+      id: 's' + (i + 1), t0, t1, type, text: x.text,
+      kicker: type === 'hook' ? 'HOOK' : type === 'cta' ? 'CTA' : '',
+      emphasis: pickEmphasis(x.text),
+      bg: BACKGROUNDS[i % BACKGROUNDS.length],
+    };
+  });
+
+  return normalize({
+    version: VERSION,
+    meta: { title: clean(merged[0].text).slice(0, 48), fps: 30, w: 1080, h: 1920, duration: +(t - 0.02).toFixed(3) },
+    theme,
+    motion: { mood, ease: m.ease, inDur: m.inDur, outDur: m.outDur, stagger: m.stagger, scale: m.scale, tracking: m.tracking, rule: m.rule },
+    footage: { src: 'none', layout: 'bottom', zoom: 115, start: 0, scope: 'all' },
+    scenes,
+  });
+}
+
 /* ترتيب زمني إجباري + تصحيح قيم، عشان أي مواصفات ملخبطة تفضل تشتغل */
 export function normalize(spec){
   const s = JSON.parse(JSON.stringify(spec));
