@@ -195,7 +195,8 @@ export function specFromSegments(segs, opts = {}){
   const scenes = merged.map((x, i) => {
     const wc = words(x.text).length;
     const type = detectType(x.text, i, merged.length, wc);
-    const real = Math.max(0.9, x.t1 - x.t0);
+    // مشهد طويل بسبب سكوت في التسجيل يتقصّر: أقصى 6 ثواني للمشهد
+    const real = Math.min(6, Math.max(0.9, x.t1 - x.t0));
     const t0 = +t.toFixed(3);
     const t1 = +(t0 + real).toFixed(3);
     t = t1 + 0.02;
