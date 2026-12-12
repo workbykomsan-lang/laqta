@@ -2,12 +2,13 @@ name = "laqta-proxy"
 main = "laqta-worker.js"
 compatibility_date = "2026-12-01"
 
-# لازم يطابق اللي متظبط على Cloudflare، وإلا أي نشر من الريبو هيمسحهم.
-[vars]
-ALLOWED_ORIGIN = "https://workbykomsan-lang.github.io"
-DAILY_CAP = "40"
-MODEL = "gemini-3.5-flash-lite"
-
 [[kv_namespaces]]
 binding = "USAGE"
 id = "f1c8f59ba26b4f41bf37d9ff012144fc"
+
+[vars]
+ALLOWED_ORIGIN = "https://workbykomsan-lang.github.io"
+DAILY_CAP = "200"
+DEVICE_CAP = "5"
+ALLOWED_DEVICES = ""
+MODEL = "gemini-3.5-flash-lite"
