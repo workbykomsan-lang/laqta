@@ -374,7 +374,8 @@ const DESIGNS = {
     const stripH = 190;
     const y = H * 0.58 - stripH / 2;
     ctx.save();
-    ctx.fillStyle = th.accent; ctx.fillRect(0, y, W, stripH);
+    const bandCol = th.accent2 || th.accent;
+    ctx.fillStyle = bandCol; ctx.fillRect(0, y, W, stripH);
     ctx.save();
     ctx.beginPath(); ctx.rect(0, y, W, stripH); ctx.clip();
     setFont(ctx, 104, 800, FONTS.display);
@@ -393,14 +394,16 @@ const DESIGNS = {
       // تلاشي على الطرفين بلون الشريط نفسه: النص بيغيب بهدوء مش بيتقطع
       const FADE = 150;
       const gL = ctx.createLinearGradient(0, 0, FADE, 0);
-      gL.addColorStop(0, th.accent); gL.addColorStop(1, hexA(th.accent, 0));
+      gL.addColorStop(0, bandCol); gL.addColorStop(1, hexA(bandCol, 0));
       ctx.fillStyle = gL; ctx.fillRect(0, y, FADE, stripH);
       const gR = ctx.createLinearGradient(W, 0, W - FADE, 0);
-      gR.addColorStop(0, th.accent); gR.addColorStop(1, hexA(th.accent, 0));
+      gR.addColorStop(0, bandCol); gR.addColorStop(1, hexA(bandCol, 0));
       ctx.fillStyle = gR; ctx.fillRect(W - FADE, y, FADE, stripH);
     }
     ctx.restore();
-    const box = { x: 96, y: H * 0.66, w: W - 192, h: 520 };
+    // تحت الشريط مبقاش فاضي: عنوان القالب وكيكر صغير بيشتغلوا كسطر سفلي
+    kickerText(ctx, sc.kicker || 'ريل', W - 96, H * 0.665, hexA(th.ink, .55), 24, 'right');
+    const box = { x: 96, y: H * 0.70, w: W - 192, h: 470 };
     const f2 = fit(ctx, cut.rest || sc.text, [], box, { maxSize: 56, minSize: 30, weight: 600, family: FONTS.text, lineH: 1.45 });
     const p2 = ease('outExpo', clamp((lt - .12) / .5));
     ctx.save(); ctx.globalAlpha = clamp(p2 * 1.1);
@@ -468,7 +471,7 @@ const DESIGNS = {
     }
     ctx.fillStyle = hexA(th.ink, .5);
     ctx.fillRect(72, 330, W - 144, 2);
-    kickerText(ctx, sc.kicker || '', W - 72, 330 - 28, hexA(th.ink, .7), 24, 'right');
+    kickerText(ctx, sc.kicker || '', W - 72, 360, hexA(th.ink, .7), 24, 'right');
   },
 
   /* ── طين: دافي، كارت مدوّر بيتنفّس، حروف واسعة ── */
