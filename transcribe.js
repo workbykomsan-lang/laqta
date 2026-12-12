@@ -8,12 +8,19 @@ export async function audioFromFile(file, onProgress){
   if (!AC) throw new Error('المتصفح ده مش بيدعم قراءة الصوت');
   const ac = new AC();
   let buf = null;
-  try {
-    const ab = await file.arrayBuffer();
-    buf = await ac.decodeAudioData(ab.slice(0));
-  } catch (e) { buf = null; }
+  // الملفات الكبيرة على الموبايل بتبقى تقيلة في الذاكرة، فبنسمعها بالزمن الحقيقي بدل ما نقراها كلها
+  const big = file.size > 45 * 1048576;
+  if (!big) {
+    try {
+      const ab = await file.arrayBuffer();
+      buf = await Promise.race([
+        ac.decodeAudioData(ab.slice(0)),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000)),
+      ]);
+    } catch (e) { buf = null; }
+  }
   if (!buf) buf = await captureRealtime(file, ac, onProgress);
-  if (!buf || !buf.length) throw new Error('مش لاقي صوت في الفيديو ده');
+  if (!buf || !buf.length) throw new Error('مش لاقي صوت في الفيديو ده. جرّب مقطع تاني فيه كلام واضح.');
   if (buf.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل، جرّب مقطع أقصر من دقيقتين');
   const mono = toMono16k(buf);
   try { ac.close(); } catch (e) {}
@@ -31,7 +38,8 @@ async function captureRealtime(file, ac, onProgress){
       v.onerror = () => rej(new Error('صيغة الفيديو مش مدعومة في المتصفح ده'));
       setTimeout(() => rej(new Error('الفيديو واخد وقت طويل في التحميل')), 20000);
     });
-    if (v.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل، جرّب مقطع أقصر من دقيقتين');
+    if (!isFinite(v.duration) || v.duration === 0) throw new Error('مش قادر أقرا مدة الفيديو ده. جرّب صيغة MP4.');
+    if (v.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل (' + Math.round(v.duration) + ' ثانية). جرّب مقطع أقصر من دقيقتين.');
     const src = ac.createMediaElementSource(v);
     const sp = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
@@ -42,9 +50,13 @@ async function captureRealtime(file, ac, onProgress){
     const mute = ac.createGain();
     mute.gain.value = 0;
     src.connect(sp); sp.connect(mute); mute.connect(ac.destination);
-    await ac.resume();
+    try { await ac.resume(); } catch (e) {}
     await v.play();
-    await new Promise(res => { v.onended = res; });
+    // لو التشغيل مامشيش (بيحصل على iOS لو مفيش لمسة)، منسيبش الوعد معلق
+    await Promise.race([
+      new Promise(res => { v.onended = res; }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('مش قادر أشغّل الفيديو ده. جرّب مقطع تاني أو صيغة MP4.')), Math.min(90000, Math.max(15000, ((v.duration || 30) + 15) * 1000)))),
+    ]);
     sp.disconnect(); src.disconnect();
     let n = 0;
     for (const c of chunks) n += c.length;
