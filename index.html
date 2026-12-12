@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Changa:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612122200">
+<link rel="stylesheet" href="styles.css?v=202612122300">
 </head>
 <body>
 
@@ -209,6 +209,19 @@
     </div>
   </details>
 
+  <div id="extras" hidden>
+    <button class="btn ghost wide" type="button" id="caption-btn">كابشن للبوست</button>
+    <div class="msg" id="caption-msg"></div>
+    <div id="caption-out" hidden>
+      <pre class="cap-text" id="caption-text"></pre>
+      <div class="row">
+        <button class="btn ghost" type="button" id="caption-copy">انسخ الكابشن</button>
+      </div>
+    </div>
+    <button class="btn ghost wide" type="button" id="cover-btn">صورة الغلاف</button>
+    <div class="msg" id="cover-msg"></div>
+    <div id="cover-out" hidden></div>
+  </div>
   <button class="btn ghost wide" id="start-over">ابدأ من الأول</button>
 </section>
 
@@ -218,6 +231,6 @@
   <p>لقطة — الريل بيتعمل جوه متصفحك. الكلام بيتحوّل لمواصفات على سيرفر خاص بينا وبس، ومفيش تخزين.</p>
 </footer>
 
-<script type="module" src="app.js?v=202612122200"></script>
+<script type="module" src="app.js?v=202612122300"></script>
 </body>
 </html>
