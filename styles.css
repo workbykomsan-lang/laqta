@@ -163,3 +163,35 @@ footer{max-width:var(--max);margin:26px auto 0;padding:0 16px;font-size:11.5px;c
 .doc b{color:var(--cream)}
 .doc code{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;background:rgba(254,199,0,.10);
   color:var(--yellow);padding:1px 5px;border-radius:5px;direction:ltr;display:inline-block}
+
+/* ───────── موبايل ───────── */
+html,body{overflow-x:hidden;max-width:100%}
+*{min-width:0}
+img,video,canvas{max-width:100%}
+input,select,textarea{max-width:100%}
+.btn{min-height:44px}
+.step{min-height:42px}
+.transport .time{font-size:11px}
+.srow .t{overflow-wrap:anywhere}
+.doc code{max-width:100%;overflow-wrap:anywhere}
+@media (max-width:400px){
+  .steps{gap:4px;padding-left:10px;padding-right:10px}
+  .step{font-size:11.5px;padding:8px 2px;gap:4px}
+  .step i{width:15px;height:15px;font-size:10px}
+  .top{padding:12px 12px 6px;gap:8px}
+  .tag{font-size:11px}
+  main{padding:0 10px}
+  h1{font-size:20px}
+  .lead{font-size:14px}
+  .btn{padding:11px 16px;font-size:14px}
+  .chat{max-height:min(50dvh,340px);padding:10px}
+  .bub{max-width:94%;font-size:14px}
+  .stagewrap #stage{max-width:min(100%,300px)}
+  .transport{gap:8px}
+  .srow{grid-template-columns:22px minmax(0,1fr) auto;padding:9px 10px}
+  .srow .tm{font-size:10.5px}
+  footer{font-size:11px;padding:0 12px}
+}
+/* مساحة للكيبورد مفتوح */
+#chat-input,#script{scroll-margin-bottom:120px}
+.chat{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
