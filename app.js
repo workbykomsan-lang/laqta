@@ -509,7 +509,8 @@ async function makeVoice(quiet = false){
   } catch (e) {
     if (bubbleEl) bubbleEl.remove();
     const why = plainVoiceError(e);
-    if (msg) msg.textContent = why + ' الريل هينزل من غير صوت، وتقدر تجرّب الصوت تاني بعدين.';
+    state.voiceError = why;
+    if (msg) msg.textContent = why + ' تقدر تنزّل الريل من غير صوت، أو تجرّب الصوت تاني بعدين.';
     if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل من غير صوت.';
     // مينفعش السويتش يفضل شكله شغّال وفيه مفيش صوت
     if ($('voice-on')) { $('voice-on').checked = false; }
@@ -1402,7 +1403,9 @@ if (coverBtn) coverBtn.addEventListener('click', async () => {
     const a = document.createElement('a'); a.href = url; a.download = 'laqta-cover.png'; a.textContent = 'نزّل صورة الغلاف'; a.className = 'btn ghost';
     out.appendChild(img); out.appendChild(a);
     out.hidden = false;
-    msg.textContent = 'صورة الغلاف جاهزة 1080×1350 من إطار الفيديو نفسه.';
+    msg.textContent = aiImg
+      ? 'صورة الغلاف جاهزة 1080×1350 من موضوع الفيديو.'
+      : 'صورة الغلاف جاهزة 1080×1350 من إطار الفيديو.';
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e && e.message ? e.message : 'مش قادر أعمل صورة الغلاف.';
@@ -1562,6 +1565,14 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pageshow', () => { if (state.spec) ensureFonts().then(() => drawAt(state.t)); });
 window.addEventListener('resize', () => { if (state.spec) drawAt(state.t); });
 
+const exportSilent = $('export-silent');
+if (exportSilent) exportSilent.addEventListener('click', () => {
+  if ($('voice-on')) $('voice-on').checked = false;
+  if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل من غير صوت.';
+  exportSilent.hidden = true;
+  const ex = $('export'); if (ex && !ex.disabled) ex.click();
+});
+
 $('export').addEventListener('click', async () => {
   if (!state.spec || state.busy) return;
   state.busy = true;
@@ -1652,7 +1663,16 @@ $('export').addEventListener('click', async () => {
       if (!state.voice || state.voiceStale) {
         $('export-msg').textContent = 'بجهّز الصوت…';
         const ok = await makeVoice(true);
-        if (!ok) $('export-msg').textContent = 'الصوت مش جاهز، بننزّل من غير صوت…';
+        if (!ok) {
+          // مفيش تنزيل صامت من غير ما العميل يختار
+          const why = state.voiceError || 'الصوت مش جاهز دلوقتي.';
+          $('export-msg').className = 'msg err';
+          $('export-msg').textContent = why + ' الريل مش هينزل من غير صوت لوحده — لو عايز، اضغط «نزّل من غير صوت».';
+          if ($('export-silent')) $('export-silent').hidden = false;
+          state.busy = false; btn.disabled = false; $('progress').hidden = true;
+          await SL.end();
+          return;
+        }
       }
       if (state.voice) {
         audio = await encodeTrack(state.voice, 24000);
