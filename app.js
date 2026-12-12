@@ -674,7 +674,7 @@ stage.addEventListener('pointermove', e => {
   pointers.set(e.pointerId, p);
   if (pointers.size >= 2 && pinchStart) {
     const d = pinchDist();
-    if (pinchStart.d > 4) setFrame(null, null, pinchStart.zoom * (d / pinchStart.d));
+    if (pinchStart.d > 0.02) setFrame(null, null, pinchStart.zoom * (d / pinchStart.d));
     return;
   }
   if (dragStart) {
