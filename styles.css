@@ -303,3 +303,12 @@ details:not([open]) > *:not(summary){display:none !important}
 .stage-load.is-indet .sl-bar{width:38%!important;animation:slmove 1.15s ease-in-out infinite}
 @keyframes slmove{0%{margin-left:-38%}100%{margin-left:100%}}
 .stage-load.is-done{opacity:0;transform:translateY(6px)}
+
+/* الكابشن وصورة الغلاف — آخر الصفحة */
+#extras{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:8px}
+.cap-text{
+  margin:8px 0;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.05);
+  border:1px solid var(--line);color:var(--cream);font:500 14px/1.7 "IBM Plex Sans Arabic",sans-serif;
+  white-space:pre-wrap;direction:rtl;text-align:right;max-height:320px;overflow:auto
+}
+#cover-out img{width:100%;max-width:320px;border-radius:16px;display:block;margin:10px auto}
