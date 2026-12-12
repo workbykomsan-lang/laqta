@@ -404,7 +404,10 @@ $('export').addEventListener('click', async () => {
         const ok = await makeVoice(true);
         if (!ok) $('export-msg').textContent = 'الصوت مش جاهز، بننزّل من غير صوت…';
       }
-      if (state.voice) audio = await encodeTrack(state.voice, 24000);
+      if (state.voice) {
+        audio = await encodeTrack(state.voice, 24000);
+        if (!audio) $('export-msg').textContent = 'المتصفح ده مش بيدعم تسجيل الصوت، فهننزّل من غير صوت.';
+      }
     }
 
     const res = await exportVideo(state.spec, { video: state.video, audio, audioPcm: state.voice, audioSampleRate: 24000 }, {
