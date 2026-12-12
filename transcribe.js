@@ -41,6 +41,20 @@ export async function audioFromFile(file, onProgress, onStage){
   return mono;
 }
 
+/* بفك صوت الملف كامل ونرجّعه كـ AudioBuffer — بنستخدمه في التصدير
+   عشان الصوت يبقى من نفس الملف بالظبط، من غير أي تأخير تشغيل. */
+export async function decodeClipAudio(file){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC || !file) return null;
+  const ac = new AC();
+  try {
+    const ab = await file.arrayBuffer();
+    const buf = await ac.decodeAudioData(ab.slice(0));
+    return { buf, sr: buf.sampleRate };
+  } catch (e) { return null; }
+  finally { try { ac.close(); } catch (e) {} }
+}
+
 /* المسار ٢: MediaRecorder بياخد مسار الصوت من الفيديو اللي بيتشغّل،
    وبيفك بصيغة الجهاز (بيدعم أكتر من WebAudio في الموبايلات). */
 async function captureWithRecorder(file, onStage){
