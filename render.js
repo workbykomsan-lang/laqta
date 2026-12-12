@@ -143,7 +143,7 @@ function roundRect(ctx, x, y, w, h, r){
   ctx.closePath();
 }
 
-function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle){
+function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle, offX, offY){
   const vw = video.videoWidth || 1080, vh = video.videoHeight || 1920;
   const s = Math.max(w / vw, h / vh) * (zoom / 100);
   const dw = vw * s, dh = vh * s;
@@ -153,7 +153,8 @@ function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle){
   } else {
     roundRect(ctx, x, y, w, h, radius); ctx.clip();
   }
-  try { ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
+  const ox = (Number(offX) || 0) * w, oy = (Number(offY) || 0) * h;
+  try { ctx.drawImage(video, x + (w - dw) / 2 + ox, y + (h - dh) / 2 + oy, dw, dh); }
   catch (e) { ctx.fillStyle = '#0A0F0C'; ctx.fillRect(x, y, w, h); }
   ctx.restore();
   if (!circle) {
@@ -328,14 +329,16 @@ function drawScene(ctx, sc, spec, t, assets){
   // الفيديو
   if (hasFoot) {
     const z = Number(spec.footage.zoom) || 115;
-    if (layout === 'bottom') drawVideoCover(ctx, assets.video, 70, 1210, W - 140, 560, z, 44, false);
-    else if (layout === 'top') drawVideoCover(ctx, assets.video, 70, 200, W - 140, 660, z, 44, false);
+    const ox = Number(spec.footage.offsetX) || 0;
+    const oy = Number(spec.footage.offsetY) || 0;
+    if (layout === 'bottom') drawVideoCover(ctx, assets.video, 70, 1210, W - 140, 560, z, 44, false, ox, oy);
+    else if (layout === 'top') drawVideoCover(ctx, assets.video, 70, 200, W - 140, 660, z, 44, false, ox, oy);
     else if (layout === 'full') {
       ctx.save(); ctx.globalAlpha = 1;
-      drawVideoCover(ctx, assets.video, 0, 0, W, H, z, 0, false);
+      drawVideoCover(ctx, assets.video, 0, 0, W, H, z, 0, false, ox, oy);
       ctx.fillStyle = hexA('#000000', .55); ctx.fillRect(0, 0, W, H);
       ctx.restore();
-    } else if (layout === 'circle') drawVideoCover(ctx, assets.video, W / 2 - 230, 300, 460, 460, z, 0, true);
+    } else if (layout === 'circle') drawVideoCover(ctx, assets.video, W / 2 - 230, 300, 460, 460, z, 0, true, ox, oy);
   }
 }
 
