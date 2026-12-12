@@ -206,6 +206,15 @@ function bubble(text, who = 'a'){
 }
 function toastChat(t){ bubble(t, 'a'); }
 
+/* رسالة قصيرة للمستخدم بدل نص المزوّد الخام */
+function plainVoiceError(e){
+  const raw = String((e && e.message) || '');
+  if (/429|quota|rate limit|RESOURCE_EXHAUSTED/i.test(raw)) return 'الصوت مش متاح دلوقتي (خلص حد الصوت النهاردة).';
+  if (/502|503|504|network|شبكة|fetch/i.test(raw)) return 'الصوت مش راضي يتعمل دلوقتي (مشكلة اتصال).';
+  if (/حد/i.test(raw)) return raw.slice(0, 90);
+  return 'الصوت مش راضي يتعمل دلوقتي.';
+}
+
 /* ───────── الصوت ───────── */
 function voiceText(spec){
   return spec.scenes.map(sc => sc.text).join('\n');
@@ -229,16 +238,31 @@ async function makeVoice(quiet = false){
     renderSpec();
     drawAt(0);
     if (msg) msg.textContent = 'الصوت جاهز (' + state.spec.meta.duration.toFixed(1) + ' ثانية).';
+    if ($('voice-on')) $('voice-on').checked = true;
     if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل بالصوت.';
+    state.voiceStale = false;
     return true;
   } catch (e) {
     if (bubbleEl) bubbleEl.remove();
-    if (msg) msg.textContent = 'الصوت مش جاهز دلوقتي: ' + (e && e.message ? e.message : 'خطأ');
+    const why = plainVoiceError(e);
+    if (msg) msg.textContent = why + ' الريل هينزل من غير صوت، وتقدر تجرّب الصوت تاني بعدين.';
     if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل من غير صوت.';
+    // مينفعش السويتش يفضل شكله شغّال وفيه مفيش صوت
+    if ($('voice-on')) { $('voice-on').checked = false; }
+    state.voice = null; state.voiceSegs = null;
+    if (state.specBase) { state.spec = state.specBase; renderSpec(); }
     return false;
   } finally {
     state.voiceBusy = false;
   }
+}
+
+function noteVoice(){
+  const n = $('voice-note');
+  if (!n) return;
+  if (state.voice && !state.voiceStale) n.textContent = 'الريل هينزل بالصوت.';
+  else if (state.voiceStale) n.textContent = 'غيّرت الكلام، والصوت القديم مش مطابق. الريل هينزل من غير صوت لحد ما تجدّده.';
+  else n.textContent = 'الريل هينزل من غير صوت.';
 }
 
 function dropVoice(){
@@ -246,7 +270,7 @@ function dropVoice(){
   state.voiceSegs = null;
   if (state.specBase) { state.spec = state.specBase; renderSpec(); }
   if ($('voice-msg')) $('voice-msg').textContent = 'الصوت مقفول.';
-  if ($('voice-note')) $('voice-note').textContent = '';
+  noteVoice();
   drawAt(0);
 }
 
@@ -292,7 +316,7 @@ function send(text){
     return;
   }
   if (res.spec) { state.spec = res.spec; renderSpec(); }
-  if (state.voice) { state.voiceStale = true; if ($('voice-msg')) $('voice-msg').textContent = 'غيّرت الكلام — اضغط «اسمع الصوت» يتحسب من جديد.'; }
+  if (state.voice) { state.voiceStale = true; if ($('voice-msg')) $('voice-msg').textContent = 'غيّرت الكلام — اضغط «اسمع الصوت» يتحسب من جديد.'; noteVoice(); }
   bubble(res.reply || 'تمام.');
   if (state.spec) drawAt(state.t);
 }
@@ -439,7 +463,8 @@ $('footage').addEventListener('change', async e => {
 });
 
 /* ───────── إعدادات المفتاح ───────── */
-$('model-again').addEventListener('click', () => {
+const modelAgain = $('model-again');
+if (modelAgain) modelAgain.addEventListener('click', () => {
   if (!state.spec) return go('script');
   const text = $('script').value.trim();
   analyze(text);
