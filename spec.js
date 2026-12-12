@@ -1,0 +1,323 @@
+/* spec.js — المواصفات: المخطط، المحلّل الحتمي (بدون أي موديل)، وأوامر الشات.
+   نفس السكريبت + نفس الخيارات = نفس المواصفات، كل مرة. */
+
+export const VERSION = '1.0';
+
+export const PALETTE = {
+  green:  '#02462E',
+  green2: '#06553A',
+  yellow: '#FEC700',
+  cream:  '#FFF6DF',
+  ink:    '#0A0F0C',
+};
+
+export const MOODS = {
+  bold:  { ease:'outExpo',   inDur:.42, outDur:.26, stagger:.06, scale:1.00, tracking:-.01, rule:'cut',   caps:false },
+  clean: { ease:'outCubic',  inDur:.55, outDur:.34, stagger:.10, scale:.94,  tracking:0,    rule:'fade',  caps:false },
+  punch: { ease:'outBack',   inDur:.34, outDur:.20, stagger:.045, scale:1.06, tracking:-.015, rule:'snap', caps:true  },
+};
+
+export const FONTS = {
+  display: '"Changa", "IBM Plex Sans Arabic", sans-serif',
+  text:    '"IBM Plex Sans Arabic", "Changa", sans-serif',
+};
+
+const BACKGROUNDS = ['grid', 'dots', 'rays', 'solid', 'grid'];
+
+const CTA_WORDS = ['اضغط','اختار','اشترك','نزّل','نزل','اكتب','جرّب','احجز','تواصل','كلمنا','ابعت','سجّل','سجل','ابدأ','اطلب','اللينك','لينك'];
+const HOOK_WORDS = ['محتاج','عايز','عندك','فيه','ليه','إزاي','ازاي','هل','وقت','ببلاش','مجان'];
+
+/* ───────── أدوات نصية ───────── */
+
+const AR_DIGITS = /[\u0660-\u0669]/g;
+export function toLatinDigits(s){
+  return String(s).replace(AR_DIGITS, d => String(d.charCodeAt(0) - 0x0660));
+}
+export function words(s){
+  return toLatinDigits(String(s)).split(/\s+/).filter(Boolean);
+}
+export function clean(s){
+  return String(s).replace(/\s+/g, ' ').trim();
+}
+
+/* تقسيم السكريبت لمقاطع منطقية: سطر لكل فكرة، ثم علامات الترقيم.
+   الأسطر الطويلة جدًا تُقسَّم على الفواصل. */
+export function segment(text){
+  const raw = String(text).replace(/\r/g, '');
+  const lines = raw.split(/\n+/).map(clean).filter(Boolean);
+  const out = [];
+  for (const line of lines) {
+    const parts = line
+      .split(/(?<=[.!؟?…])\s+/)
+      .map(clean)
+      .filter(Boolean);
+    for (let p of parts) {
+      if (words(p).length > 18) {
+        const chunks = p.split(/\s*[،,؛]\s*/).map(clean).filter(Boolean);
+        if (chunks.length > 1) { out.push(...chunks); continue; }
+      }
+      out.push(p);
+    }
+  }
+  return out.length ? out : [];
+}
+
+function detectType(sentence, index, total, wc){
+  const s = sentence.trim();
+  const hasNum = /[0-9\u0660-\u0669]/.test(s);
+  const pct = /[%٪]/.test(s);
+  const q = /[؟?]\s*$/.test(s);
+  const first = index === 0;
+  const last = index === total - 1;
+  const startsCta = CTA_WORDS.some(w => s.startsWith(w));
+  const commas = (s.match(/[،,]/g) || []).length;
+
+  if (first) return q || HOOK_WORDS.some(w => s.includes(w)) ? 'hook' : 'hook';
+  if (last && (startsCta || wc <= 9)) return 'cta';
+  if (startsCta && index >= total - 2) return 'cta';
+  if (pct || (hasNum && wc <= 7)) return 'stat';
+  if (commas >= 2 && wc <= 14) return 'list';
+  if (q) return 'quote';
+  return 'line';
+}
+
+const KEYWORDS = ['ببلاش','مجانا','مجانًا','مجاني','دقايق','دقيقة','ثانية','جديد','أول','اول','بدون','من غير','كامل','جاهز'];
+
+function pickEmphasis(sentence){
+  const ws = sentence.split(/\s+/);
+  const hits = [];
+  ws.forEach(w => {
+    const bare = w.replace(/[^\u0621-\u064A\u0660-\u0669A-Za-z0-9%٪]/g, '');
+    if (!bare) return;
+    if (/[0-9\u0660-\u0669%٪]/.test(bare)) hits.push(bare);
+    else if (KEYWORDS.includes(bare)) hits.push(bare);
+  });
+  return [...new Set(hits)].slice(0, 3);
+}
+
+/* ───────── المحلّل: سكريبت ← مواصفات ───────── */
+
+export function parseScript(text, opts = {}){
+  const pace = Number(opts.pace) || 2.6;
+  const mood = MOODS[opts.mood] ? opts.mood : 'bold';
+  const sentences = segment(text);
+  if (!sentences.length) throw new Error('السكريبت فاضي');
+
+  const m = MOODS[mood];
+  const theme = {
+    bg: PALETTE.green,
+    ink: PALETTE.cream,
+    accent: PALETTE.yellow,
+    accent2: '#5BE49B',
+    display: 'Changa',
+    text: 'IBM Plex Sans Arabic',
+  };
+
+  let t = 0;
+  const scenes = sentences.map((s, i) => {
+    const wc = words(s).length;
+    const type = detectType(s, i, sentences.length, wc);
+    const hold = Math.max(1.25, wc / pace) + (type === 'hook' ? 0.35 : 0.15);
+    const t0 = +t.toFixed(3);
+    const t1 = +(t + hold).toFixed(3);
+    t = t1 + 0.02;
+    return {
+      id: 's' + (i + 1),
+      t0, t1,
+      type,
+      text: s,
+      kicker: type === 'hook' ? 'HOOK' : type === 'cta' ? 'CTA' : '',
+      emphasis: pickEmphasis(s),
+      bg: BACKGROUNDS[i % BACKGROUNDS.length],
+    };
+  });
+
+  return normalize({
+    version: VERSION,
+    meta: {
+      title: clean(sentences[0]).slice(0, 48),
+      fps: 30, w: 1080, h: 1920,
+      duration: +(t - 0.02).toFixed(3),
+    },
+    theme,
+    motion: {
+      mood,
+      ease: m.ease,
+      inDur: m.inDur,
+      outDur: m.outDur,
+      stagger: m.stagger,
+      scale: m.scale,
+      tracking: m.tracking,
+      rule: m.rule,
+    },
+    footage: { src: 'none', layout: 'bottom', zoom: 115, start: 0, scope: 'all' },
+    scenes,
+  });
+}
+
+/* ترتيب زمني إجباري + تصحيح قيم، عشان أي مواصفات ملخبطة تفضل تشتغل */
+export function normalize(spec){
+  const s = JSON.parse(JSON.stringify(spec));
+  s.version = s.version || VERSION;
+  s.meta = s.meta || {};
+  s.meta.fps = Math.min(60, Math.max(12, Number(s.meta.fps) || 30));
+  s.meta.w = 1080;
+  s.meta.h = 1920;
+  s.theme = Object.assign({ bg:'#02462E', ink:'#FFF6DF', accent:'#FEC700', accent2:'#5BE49B',
+    display:'Changa', text:'IBM Plex Sans Arabic' }, s.theme || {});
+  s.motion = Object.assign({ mood:'bold', ease:'outExpo', inDur:.42, outDur:.26, stagger:.06, scale:1, tracking:0, rule:'cut' }, s.motion || {});
+  s.footage = Object.assign({ src:'none', layout:'bottom', zoom:115, start:0, scope:'all' }, s.footage || {});
+
+  let t = 0;
+  s.scenes = (s.scenes || []).map((sc, i) => {
+    const wc = words(sc.text || '').length;
+    const dur = Math.max(0.6, (Number(sc.t1) - Number(sc.t0)) || (wc / 2.6 + 0.4));
+    const t0 = +t.toFixed(3);
+    const t1 = +(t + dur).toFixed(3);
+    t = t1 + 0.02;
+    return {
+      id: sc.id || 's' + (i + 1),
+      t0, t1,
+      type: sc.type || 'line',
+      text: clean(sc.text || ''),
+      kicker: sc.kicker || '',
+      emphasis: Array.isArray(sc.emphasis) ? sc.emphasis : [],
+      bg: sc.bg || BACKGROUNDS[i % BACKGROUNDS.length],
+    };
+  });
+  s.meta.duration = +(Math.max(0, t - 0.02)).toFixed(3);
+  if (!s.meta.title) s.meta.title = (s.scenes[0] && s.scenes[0].text || 'ريل').slice(0, 48);
+  return s;
+}
+
+/* ───────── أوامر الشات (حتمية، بلا موديل) ───────── */
+
+const COLORS = {
+  'أخضر': '#FEC700', 'اخضر': '#FEC700', 'green': '#FEC700',
+  'أصفر': '#FEC700', 'اصفر': '#FEC700', 'yellow': '#FEC700',
+  'برتقالي': '#FF7A2F', 'orange': '#FF7A2F',
+  'أزرق': '#4EA8FF', 'ازرق': '#4EA8FF', 'blue': '#4EA8FF',
+  'أحمر': '#FF5C5C', 'احمر': '#FF5C5C', 'red': '#FF5C5C',
+  'بنفسجي': '#B28BFF', 'purple': '#B28BFF',
+  'أبيض': '#FFFFFF', 'ابيض': '#FFFFFF', 'white': '#FFFFFF',
+  'ذهبي': '#E8B84B', 'gold': '#E8B84B',
+};
+const BGCOLORS = {
+  'أخضر': '#02462E', 'اخضر': '#02462E', 'green': '#02462E',
+  'أسود': '#0A0F0C', 'اسود': '#0A0F0C', 'black': '#0A0F0C',
+  'كحلي': '#101B2E', 'navy': '#101B2E',
+  'أبيض': '#F7F3E8', 'ابيض': '#F7F3E8', 'white': '#F7F3E8',
+};
+
+/* بيرجّع {spec, reply} — أو {reply} لو الأمر مفهوم كسؤال بس */
+export function applyCommand(spec, input, opts = {}){
+  const txt = clean(input);
+  const low = txt.toLowerCase();
+  let s = JSON.parse(JSON.stringify(spec));
+
+  // لون
+  const colorHit = Object.keys(COLORS).find(k => txt.includes(k));
+  const bgHit = Object.keys(BGCOLORS).find(k => txt.includes(k));
+  if (/لون|ألوان|الوان|color/.test(low) && colorHit) {
+    s.theme.accent = COLORS[colorHit];
+    return { spec: normalize(s), reply: `تمام — خليت لون التمييز ${colorHit} (${COLORS[colorHit]}). عايز الخلفية كمان؟ قول "خلفية سودة".` };
+  }
+  if (/خلفية|خلفيه|background/.test(low) && bgHit) {
+    s.theme.bg = BGCOLORS[bgHit];
+    s.theme.ink = ['#F7F3E8'].includes(BGCOLORS[bgHit]) ? '#0A0F0C' : '#FFF6DF';
+    return { spec: normalize(s), reply: `خلفية ${bgHit} — وظّبت لون الكلام معاها.` };
+  }
+
+  // مزاج
+  if (/جريء|جريئ|bold/.test(low)) return withMood(s, 'bold', 'جريء');
+  if (/نظيف|هادي|هادئ|clean|calm/.test(low)) return withMood(s, 'clean', 'نظيف');
+  if (/حماس|حماسي|punch|طاقة/.test(low)) return withMood(s, 'punch', 'حماسي');
+
+  // سرعة
+  if (/أسرع|اسرع|سرّع|سرع|faster/.test(low)) {
+    const p = Math.min(4.2, (Number(opts.pace) || 2.6) + 0.5);
+    return { repace: p, reply: `خرّيت السرعة شوية (${p.toFixed(1)} كلمة/ث). المدة بقت أقصر.` };
+  }
+  if (/أبطأ|ابطأ|بطّء|بطء|slower/.test(low)) {
+    const p = Math.max(1.6, (Number(opts.pace) || 2.6) - 0.4);
+    return { repace: p, reply: `هدّيت السرعة (${p.toFixed(1)} كلمة/ث). المدة بقت أطول.` };
+  }
+
+  // مدة
+  const durM = low.match(/(\d+(?:\.\d+)?)\s*(?:ث|ثانية|ثواني|sec|s\b)/);
+  if (durM && /مدة|خلي|خليه|خليها|اقصر|أقصر|duration|length/.test(low)) {
+    const target = Math.max(3, Number(durM[1]));
+    const k = target / (s.meta.duration || target);
+    s.scenes = s.scenes.map(sc => ({ ...sc, t1: +(sc.t0 + (sc.t1 - sc.t0) * k).toFixed(3) }));
+    return { spec: normalize(s), reply: `ظبطت المدة على ${target} ثانية تقريبًا.` };
+  }
+
+  // عنوان
+  const titleM = txt.match(/(?:العنوان|عنوان|title)\s*[:：]?\s*(.{2,60})/i);
+  if (titleM) {
+    s.meta.title = clean(titleM[1]);
+    return { spec: normalize(s), reply: `العنوان بقى: ${s.meta.title}` };
+  }
+
+  // غيّر المشهد N
+  const scM = txt.match(/(?:مشهد|scene)\s*(\d+)/i);
+  const replM = txt.match(/[:：]\s*(.+)$/);
+  if (scM && replM) {
+    const i = Number(scM[1]) - 1;
+    if (i >= 0 && i < s.scenes.length) {
+      s.scenes[i].text = clean(replM[1]);
+      s.scenes[i].emphasis = pickEmphasis(s.scenes[i].text);
+      return { spec: normalize(s), reply: `عدّلت المشهد ${i + 1}: «${s.scenes[i].text}»` };
+    }
+    return { reply: `مفيش مشهد رقم ${scM[1]} — عندنا ${s.scenes.length} مشاهد.` };
+  }
+
+  // امسح مشهد N
+  const delM = txt.match(/(?:امسح|احذف|شيل|delete|remove)\s*(?:مشهد)?\s*(\d+)/i);
+  if (delM) {
+    const i = Number(delM[1]) - 1;
+    if (i >= 0 && i < s.scenes.length && s.scenes.length > 1) {
+      const gone = s.scenes.splice(i, 1)[0];
+      return { spec: normalize(s), reply: `شلت المشهد ${i + 1} («${gone.text.slice(0, 30)}…»). باقي ${s.scenes.length} مشاهد.` };
+    }
+    return { reply: 'مش قادر أشيل المشهد ده — رقم غلط أو آخر مشهد فاضل.' };
+  }
+
+  // زود مشهد
+  const addM = txt.match(/(?:زود|اضف|أضف|add)\s*(?:مشهد)?\s*[:：]?\s*(.{3,120})/i);
+  if (addM && /زود|اضف|أضف|add/i.test(txt)) {
+    const i = s.scenes.length;
+    s.scenes.push({
+      id: 's' + (i + 1), t0: 0, t1: 2.5, type: 'line',
+      text: clean(addM[1]), kicker: '', emphasis: pickEmphasis(addM[1]), bg: BACKGROUNDS[i % BACKGROUNDS.length],
+    });
+    return { spec: normalize(s), reply: `زوّدت مشهد في الآخر: «${clean(addM[1])}» — بقى ${s.scenes.length} مشاهد.` };
+  }
+
+  // إعادة بناء من سكريبت جديد
+  if (words(txt).length >= 6 && !/^(ليه|ازاي|إزاي|ايه|إيه)/.test(txt)) {
+    return { rebuilt: true, reply: null };
+  }
+
+  return {
+    reply: 'مش لاقي أمر واضح في الكلام ده. جرّب:\n• «خلي اللون برتقالي»\n• «خلفية سودة»\n• «خليه أسرع»\n• «المدة 20 ثانية»\n• «غيّر المشهد 2: نص جديد»\n• «زود مشهد: آخر سطر»\n• «امسح مشهد 3»\n• أو الصق سكريبت جديد وأنا أعيد البناء.',
+  };
+}
+
+function withMood(s, mood, label){
+  const m = MOODS[mood];
+  s.motion = { ...s.motion, mood, ease: m.ease, inDur: m.inDur, outDur: m.outDur, stagger: m.stagger, scale: m.scale, tracking: m.tracking, rule: m.rule };
+  return { spec: normalize(s), reply: `غيّرت المزاج لـ«${label}» — الحركة والإيقاع اتغيّروا معاه.` };
+}
+
+export function summarize(spec){
+  return {
+    title: spec.meta.title,
+    duration: spec.meta.duration,
+    scenes: spec.scenes.length,
+    fps: spec.meta.fps,
+    size: spec.meta.w + '×' + spec.meta.h,
+    accent: spec.theme.accent,
+    bg: spec.theme.bg,
+  };
+}
