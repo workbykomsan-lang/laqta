@@ -1,6 +1,6 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments } from './spec.js';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js';
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
@@ -173,13 +173,27 @@ if (vidIn) vidIn.addEventListener('change', async e => {
 
 /* المحلّل: الخدمة الذكية الأول، ولو مش متاحة أو وصلت الحد، المحلّل الأساسي.
    العميل مش محتاج يكتب أي حاجة: كل حاجة بتحصل لوحدها. */
+/* وصف الشكل اللي العميل كتبه بيتطبّق على المواصفات، وبنقول له اتطبّق إيه بالظبط */
+function applyBrief(spec){
+  const el = $('brief');
+  const t = el ? String(el.value || '').trim() : '';
+  if (!t) return spec;
+  try {
+    const r = applyMotionBrief(spec, t);
+    if (r.applied.length) bubble('طبّقت على الشكل: ' + r.applied.join('، ') + '.');
+    else bubble('الوصف مش واضح بالنسبالي، سيبت الشكل زي ما هو.');
+    if (r.unsupported.length) bubble('مش متاح في الريل دلوقتي: ' + r.unsupported.join('، ') + '.');
+    return r.spec;
+  } catch (e) { return spec; }
+}
+
 async function analyze(text, opts = {}){
   $('chat').innerHTML = '';
   const b = bubble('بقرا كلامك…');
   try {
     const res = await analyzeWithModel(text, { pace: state.pace, mood: state.mood });
     b.remove();
-    state.spec = res.spec;
+    state.spec = applyBrief(res.spec);
     renderSpec();
     bubble('قسّمت كلامك ' + res.spec.scenes.length + ' مشاهد، والريل حوالي ' + Math.round(res.spec.meta.duration) + ' ثانية.');
     bubble('تحب أغيّر إيه؟');
@@ -193,7 +207,7 @@ async function analyze(text, opts = {}){
   }
 
   try {
-    state.spec = parseScript(text, { pace: state.pace, mood: state.mood });
+    state.spec = applyBrief(parseScript(text, { pace: state.pace, mood: state.mood }));
   } catch (e) { return bubble('مش قادر أقرأ السكريبت: ' + e.message); }
   renderSpec();
   startChat(text, false);
