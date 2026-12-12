@@ -1,9 +1,10 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION } from './spec.js';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments } from './spec.js';
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice } from './llm.js';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
+import { audioFromFile, wavBase64, MAX_SECONDS } from './transcribe.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -74,6 +75,41 @@ $('to-chat').addEventListener('click', async () => {
   $('script-msg').textContent = '';
   go('chat');
   await analyze(text);
+});
+
+/* فيديو → كلام → ريل */
+const vidIn = $('vid-in');
+if (vidIn) vidIn.addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const msg = $('vid-msg'), prog = $('vid-prog'), bar = $('vid-bar');
+  prog.hidden = false; bar.style.width = '0';
+  msg.className = 'msg'; msg.textContent = 'بسمع الفيديو…';
+  try {
+    const pcm = await audioFromFile(f, p => { bar.style.width = Math.round(p * 100) + '%'; });
+    bar.style.width = '100%';
+    msg.textContent = 'بكتب الكلام…';
+    const res = await transcribeAudio(wavBase64(pcm, 16000), { duration: pcm.length / 16000 });
+    const lines = (res.segments || []).map(x => x.text).filter(Boolean);
+    $('script').value = res.text || lines.join('\n');
+    estDur();
+    state.spec = specFromSegments(res.segments, { mood: state.mood });
+    state.specBase = null; state.voice = null; state.voiceSegs = null; state.voiceStale = false;
+    renderSpec();
+    go('chat');
+    $('chat').innerHTML = '';
+    bubble('سمعت الفيديو، طلعت ' + res.segments.length + ' سطر.');
+    bubble('دي كلماتك بالظبط. عدّلها من خانة «اكتب» أو قولي هنا تغيّر إيه.');
+    chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
+    msg.textContent = '';
+    if ($('voice-on') && $('voice-on').checked) makeVoice(true);
+  } catch (err) {
+    msg.className = 'msg err';
+    msg.textContent = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده';
+  } finally {
+    prog.hidden = true; bar.style.width = '0';
+    try { vidIn.value = ''; } catch (e2) {}
+  }
 });
 
 /* المحلّل: الخدمة الذكية الأول، ولو مش متاحة أو وصلت الحد، المحلّل الأساسي.
