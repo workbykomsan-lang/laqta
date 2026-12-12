@@ -95,3 +95,23 @@ export async function analyzeWithModel(script, opts = {}, timeoutMs = 60000){
   const spec = validateSpec(data.spec);
   return { spec, provider: data.provider || 'gemini', model: data.model || '', used: data.used, cap: data.cap };
 }
+
+/** اختبار سريع للخدمة: بيرجّع {ok, model} أو يرمي Error برسالة الخدمة */
+export async function testConnection(timeoutMs = 15000){
+  const cfg = getConfig();
+  if (!cfg.token) throw new Error('مفيش توكن محفوظ');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(cfg.endpoint + '/health', { method: 'GET', signal: ctrl.signal });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data && data.error ? data.error : ('HTTP ' + res.status));
+    return { ok: true, model: (data && data.model) || '' };
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('الخدمة مش بترد (اتأخرت أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية)');
+    if (e && e.message && (e.message.startsWith('HTTP') || e.message.includes('مفيش'))) throw e;
+    throw new Error('مش قادر أوصل للخدمة: ' + (e && e.message ? e.message : 'خطأ شبكة'));
+  } finally {
+    clearTimeout(timer);
+  }
+}
