@@ -112,26 +112,82 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   if (prog) prog.hidden = false;
   try { vidIn2.value = ''; } catch (e2) {}
   if (mb > 220) { if (msg) { msg.className = 'msg err'; msg.textContent = 'الفيديو كبير (' + Math.round(mb) + ' ميجا). جرّب مقطع أقصر.'; } return; }
-  // نستخدم نفس مسار التحميل: نحطه كأساس ونكمّل على شاشة التنزيل
-  if (!state.spec) {
-    state.spec = parseScript('ريل من فيديو', { mood: state.mood });
-  }
+  // نحطه كأساس للريل (من غير مواصفات مؤقتة — المواصفات بتيجي من كلامه)
+  state.transcribing = true;
   go('render');
   const box = $('foot-box'); if (box) box.open = true;
-  const inp = $('footage');
   try {
-    const dt = new DataTransfer();
-    dt.items.add(f);
-    inp.files = dt.files;
-    inp.dispatchEvent(new Event('change', { bubbles: true }));
-    if (msg) msg.textContent = '';
+    const loaded = await loadFootage(f, URL.createObjectURL(f), 0);
+    if (!loaded || !loaded.ok) throw new Error('الفيديو ده مش مقروء في المتصفح. جرّب MP4 (H.264).');
+    if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
+    const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; }, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
+    state.transcript = tr.text || tr.segments.map(x => x.text).join(' ');
+    state.spec = specFromSegments(tr.segments, { mood: state.mood });
+    // المقطع هو أساس الريل: نخلّي المواصفات تعرف إن الفيديو مرفوع (وإلا الصوت يضيع)
+    state.spec.footage.src = 'upload';
+    lockVoiceForUpload(true);
+    state.voice = null; state.voiceSegs = null; state.voiceStale = false; state.specBase = null;
+    renderSpec();
+    // نرجّع طول الريل لطول المقطع
+    if (loaded.duration > 0.5) {
+      const dur = Math.min(90, Math.max(1, loaded.duration));
+      state.spec.meta.duration = +dur.toFixed(3);
+      const n = state.spec.scenes.length;
+      state.spec.scenes.forEach((sc, i) => { sc.t0 = +(dur * i / n).toFixed(3); sc.t1 = +(dur * (i + 1) / n).toFixed(3); });
+      renderSpec();
+    }
+    saveLast();
+    drawAt(Math.min(0.4, (state.spec.meta.duration || 1) / 2));
+    if (msg) { msg.className = 'msg'; msg.textContent = 'جاهز: ' + state.spec.scenes.length + ' مشهد من كلامك.'; }
+    state.transcribing = false;
   } catch (err) {
-    if (msg) { msg.className = 'msg err'; msg.textContent = 'مش قادر أقرا الفيديو ده. جرّب MP4 (H.264).'; }
+    state.transcribing = false;
+    if (msg) { msg.className = 'msg err'; msg.textContent = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.'; }
   } finally {
     if (prog) prog.hidden = true;
     if (bar) bar.style.width = '0';
   }
 });
+
+
+/* تفريغ صوت الفيديو (بنفس التقسيم لأجزاء) — مستخدم في القسمين */
+async function transcribeClip(file, say, onBar){
+  const pcm = await audioFromFile(file,
+    (p, kind, secs) => {
+      if (kind === 'load') { say('بيحمّل الفيديو… (' + secs + ' ثانية)'); return; }
+      if (onBar) onBar(p);
+      if (kind === 'listen' && secs) say('بسمع الفيديو (حوالي ' + Math.round(secs) + ' ثانية)… سيب الصفحة مفتوحة.');
+    },
+    (what, secs) => {
+      if (what === 'load') say('بيحمّل الفيديو…');
+      if (what === 'listen') say('بسمع الفيديو (حوالي ' + Math.round(secs) + ' ثانية)… سيب الصفحة مفتوحة.');
+    });
+  if (!pcm || !pcm.length) throw new Error('مفيش صوت في الفيديو ده. صوّر مقطع فيه كلام.');
+
+  const sr = 16000;
+  const totalSecs = pcm.length / sr;
+  const chunkSamples = CHUNK_SECONDS * sr;
+  const overlapSamples = Math.round(0.35 * sr);
+  const parts = [];
+  for (let off = 0; off < pcm.length; off += chunkSamples) {
+    parts.push({ start: off / sr, pcm: pcm.subarray(off, Math.min(pcm.length, off + chunkSamples + overlapSamples)) });
+  }
+  const allSegs = [];
+  for (let i = 0; i < parts.length; i++) {
+    say('بفك كلام الفيديو… الجزء ' + (i + 1) + ' من ' + parts.length + ' (كل جزء بياخد نص دقيقة).');
+    if (onBar) onBar(i / parts.length);
+    const res = await transcribeAudio(wavBase64(parts[i].pcm, sr), { duration: parts[i].pcm.length / sr });
+    (res.segments || []).forEach(sg => {
+      const t0 = sg.t0 + parts[i].start;
+      if (i > 0 && t0 < parts[i].start + 0.2) return;
+      allSegs.push({ t0, t1: sg.t1 + parts[i].start, text: sg.text });
+    });
+    if (onBar) onBar((i + 1) / parts.length);
+  }
+  const text = allSegs.map(x => x.text).filter(Boolean).join(' ');
+  if (!text) throw new Error('مسمعتش كلام واضح في الفيديو. اتكلم أقرب للموبايل وجرّب تاني.');
+  return { segments: allSegs, text, seconds: totalSecs };
+}
 
 /* فيديو → كلام → ريل. كل خطوة بتقول اللي بيحصل، وأي فشل بيطلع برسالة عربية واضحة. */
 const LS_LAST = 'laqta.last.v1';
@@ -178,47 +234,9 @@ if (vidIn) vidIn.addEventListener('change', async e => {
   try {
     stage = 'قراية الصوت';
     vidSay('بقرا الصوت من الفيديو…');
-    const pcm = await audioFromFile(f,
-      (p, kind, secs) => {
-        if (kind === 'load') { vidSay('بيحمّل الفيديو… (' + secs + ' ثانية)'); return; }
-        if (bar) bar.style.width = Math.round(p * 100) + '%';
-        if (kind === 'listen' && secs) vidSay('بسمع الفيديو (حوالي ' + Math.round(secs) + ' ثانية)… سيب الصفحة مفتوحة.');
-      },
-      (what, secs) => {
-        if (what === 'load') vidSay('بيحمّل الفيديو…');
-        if (what === 'listen') vidSay('بسمع الفيديو (حوالي ' + Math.round(secs) + ' ثانية)… سيب الصفحة مفتوحة.');
-      });
-    if (!pcm || !pcm.length) throw new Error('مفيش صوت في الفيديو ده. صوّر مقطع فيه كلام.');
-
-    stage = 'تحويل الكلام';
-    if (bar) bar.style.width = '0%';
-    // الفيديو الطويل بيتقسّم لمقاطع، وكل مقطع بيتبعت لوحده
-    const sr = 16000;
-    const totalSecs = pcm.length / sr;
-    const chunkSamples = CHUNK_SECONDS * sr;
-    const overlapSamples = Math.round(0.35 * sr);
-    const parts = [];
-    for (let off = 0; off < pcm.length; off += chunkSamples) {
-      parts.push({ start: off / sr, pcm: pcm.subarray(off, Math.min(pcm.length, off + chunkSamples + overlapSamples)) });
-    }
-    const allSegs = [];
-    let clipSecs = totalSecs;
-    for (let i = 0; i < parts.length; i++) {
-      vidSay('بفك كلام الفيديو… الجزء ' + (i + 1) + ' من ' + parts.length + ' (كل جزء بياخد نص دقيقة).');
-      if (bar) bar.style.width = Math.round((i / parts.length) * 100) + '%';
-      const res = await transcribeAudio(wavBase64(parts[i].pcm, sr), { duration: parts[i].pcm.length / sr });
-      clipSecs = Number(res.seconds) || clipSecs;
-      (res.segments || []).forEach(sg => {
-        const t0 = sg.t0 + parts[i].start;
-        const t1 = sg.t1 + parts[i].start;
-        // نتجاهل تكرار آخر المقطع مع أول اللي بعده
-        if (i > 0 && t0 < parts[i].start + 0.2) return;
-        allSegs.push({ t0, t1, text: sg.text });
-      });
-      if (bar) bar.style.width = Math.round(((i + 1) / parts.length) * 100) + '%';
-    }
-    const res = { segments: allSegs, seconds: totalSecs };
-    const lines = allSegs.map(x => x.text).filter(Boolean);
+    const tr = await transcribeClip(f, vidSay, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
+    const res = tr;
+    const lines = tr.segments.map(x => x.text).filter(Boolean);
     if (!lines.length) throw new Error('مسمعتش كلام واضح في الفيديو. اتكلم أقرب للموبايل وجرّب تاني.');
 
     $('script').value = res.text || lines.join('\n');
@@ -524,6 +542,35 @@ function applyJSON(txt){
 $('spec-to-render').addEventListener('click', () => go('render'));
 const resetFrame = $('f-reset');
 if (resetFrame) resetFrame.addEventListener('click', () => { if (state.spec) setFrame(0, 0, 115); });
+const footChange = $('foot-change');
+if (footChange) footChange.addEventListener('click', () => { const inp = $('footage'); if (inp) inp.click(); });
+
+const resetFrame2 = $('f-reset2');
+if (resetFrame2) resetFrame2.addEventListener('click', () => { if (state.spec) setFrame(0, 0, 115); });
+
+/* أدوات الإطار تظهر لما يكون فيه فيديو، والتلميح يظهر أول مرة بس */
+function frameTools(on){
+  const t = $('frame-tools');
+  if (t) t.hidden = !on;
+  // بعد ما المقطع يتحمّل: مفيش أزرار رفع تانية، بس «غيّر الفيديو»
+  const up = $('foot-upload'), ch = $('foot-change'), up2 = $('vid2-upload');
+  if (up) up.hidden = !!on;
+  if (ch) ch.hidden = !on;
+  if (up2) up2.hidden = !!on;
+  // لما المقطع يتحمّل، صندوق التفاصيل يبقى «ظبط مكان الفيديو» بدل «ارفع مقطع»
+  const box = $('foot-box');
+  if (box) { const sum = box.querySelector('summary'); if (sum) sum.textContent = on ? 'ظبط مكان الفيديو' : 'عايز وشك في الريل؟'; }
+  const fh = $('foot-hint');
+  if (fh) fh.hidden = !!on;
+  document.body.classList.toggle('framing', !!on);
+  const hint = $('stage-hint');
+  if (hint && on) {
+    let seen = false;
+    try { seen = localStorage.getItem('laqta.framehint.v1') === '1'; } catch (e) {}
+    hint.style.display = seen ? 'none' : '';
+    try { localStorage.setItem('laqta.framehint.v1', '1'); } catch (e) {}
+  }
+}
 
 const openSpec = $('open-spec');
 if (openSpec) openSpec.addEventListener('click', () => { renderSpec(); go('spec'); });
@@ -607,6 +654,8 @@ function pinchDist(){
 
 stage.addEventListener('pointerdown', e => {
   if (!footageActive()) return;
+  e.preventDefault();
+  if ($('stage-hint')) $('stage-hint').style.display = 'none';
   try { stage.setPointerCapture(e.pointerId); } catch (err) {}
   const p = stageNorm(e);
   pointers.set(e.pointerId, p);
@@ -620,6 +669,7 @@ stage.addEventListener('pointerdown', e => {
 });
 stage.addEventListener('pointermove', e => {
   if (!pointers.has(e.pointerId)) return;
+  e.preventDefault();
   const p = stageNorm(e);
   pointers.set(e.pointerId, p);
   if (pointers.size >= 2 && pinchStart) {
@@ -683,6 +733,7 @@ function videoHasFrame(v){
 
 /* تحميل مقطع كأساس للريل، مع محاولة إصلاح الصيغة لو المتصفح مش قادر يرسمه */
 function loadFootage(f, url, depth){
+  return new Promise(resolve => {
   const v = document.createElement('video');
   v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
   v.addEventListener('loadedmetadata', async () => {
@@ -718,6 +769,7 @@ function loadFootage(f, url, depth){
       }
       $('footage-info').textContent += ' — ظاهر ورا الكلام ✓';
       if ($('export-msg')) { $('export-msg').className = 'msg'; $('export-msg').textContent = ''; }
+      frameTools(true);
     } else if (depth === 0) {
       // المتصفح مش قادر يرسم الفيديو (HEVC مثلًا) لكنه ممكن يشغّله: نعيد تسجيله بصيغة مقروءة
       $('footage-info').textContent += ' — بصحّح صيغة الفيديو… سيب الصفحة مفتوحة.';
@@ -742,9 +794,11 @@ function loadFootage(f, url, depth){
       $('footage-info').textContent += ' — لسه مش مقروء بعد التحويل. جرّب مقطع MP4 (H.264).';
     }
     drawAt(state.t);
+    resolve({ ok: !state.footageBroken, duration: v.duration || 0 });
   });
-  v.addEventListener('error', () => { $('footage-info').textContent = 'المتصفح مش قادر يقرا الفيديو ده — جرّب MP4 (H.264).'; });
+  v.addEventListener('error', () => { $('footage-info').textContent = 'المتصفح مش قادر يقرا الفيديو ده — جرّب MP4 (H.264).'; resolve({ ok: false }); });
   v.load();
+  });
 }
 
 $('footage').addEventListener('change', e => {
@@ -830,6 +884,7 @@ $('export').addEventListener('click', async () => {
     if (state.video) { try { state.video.pause(); } catch (e) {} }
 
     let audio = null;
+    let audioWhy = '';
     const uploadMode = !!(state.video && state.spec && state.spec.footage.src === 'upload');
     if (uploadMode) {
       $('export-msg').textContent = 'بسجّل صوت الفيديو…';
@@ -840,9 +895,14 @@ $('export').addEventListener('click', async () => {
           const want = Math.round((state.spec.meta.duration + 0.05) * cap.sr);
           const pcm2 = cap.pcm.length > want ? cap.pcm.subarray(0, want) : cap.pcm;
           audio = await encodeTrack(pcm2, cap.sr);
+          if (!audio) audioWhy = 'ترميز الصوت فشل (معدل ' + cap.sr + ')';
+          else audioWhy = '';
+        } else {
+          audioWhy = 'مسجّلش صوت من الفيديو';
         }
-        if (!audio) $('export-msg').textContent = 'الفيديو مفيهوش صوت، الريل هينزل صامت.';
-      } catch (e) {}
+        if (!audio) $('export-msg').textContent = 'مش لاقي صوت في الفيديو ده، الريل هينزل صامت.';
+      } catch (e) { audioWhy = 'خطأ في قراءة الصوت: ' + (e && e.message ? e.message : e); }
+      state.audioDiag = { uploadMode, why: audioWhy || 'ok', got: !!audio, codec: audio ? audio.codec : null, rate: audio ? audio.sampleRate : null };
     } else if (voiceOn && voiceOn.checked && state.spec) {
       while (state.voiceBusy) {
         $('export-msg').textContent = 'بستنى الصوت يخلص…';
@@ -869,7 +929,10 @@ $('export').addEventListener('click', async () => {
     download(res.blob, name);
     const mb = (res.blob.size / 1048576).toFixed(1);
     $('export-msg').className = 'msg';
-    $('export-msg').textContent = `الريل جاهز (${mb} ميجا)${res.audio ? ' بالصوت' : ''}. لو مش نزل لوحده، اضغط الزرار تحت.`;
+    const noSound = !res.audio;
+    $('export-msg').className = 'msg' + (noSound && uploadMode ? ' err' : '');
+    $('export-msg').textContent = `الريل جاهز (${mb} ميجا)${res.audio ? ' بالصوت' : ''}. لو مش نزل لوحده، اضغط الزرار تحت.`
+      + (noSound && uploadMode ? ' — بس نزل من غير صوت: ' + (audioWhy || 'المتصفح مش قادر يقرا صوت الفيديو ده') + '. جرّب مقطع MP4 (H.264 + AAC).' : '');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(res.blob);
     a.download = name;
