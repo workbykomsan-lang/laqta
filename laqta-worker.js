@@ -24,6 +24,11 @@ const DEFAULT_DEVICE_CAP = 5;
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 const DEFAULT_TTS_DEVICE_CAP = 10;
 const DEFAULT_TTS_SITE_CAP = 300;
+const DEFAULT_TRANSCRIBE_MODEL = 'gemini-3.1-flash-lite';
+const DEFAULT_TRANSCRIBE_DEVICE_CAP = 5;
+const DEFAULT_TRANSCRIBE_SITE_CAP = 150;
+const MAX_AUDIO_B64 = 6 * 1024 * 1024;
+const MAX_AUDIO_SECONDS = 60;
 const DEFAULT_VOICE = 'Kore';
 
 function cors(origin, allowed){
@@ -79,6 +84,75 @@ function findAudio(node){
 
 async function readJSON(req){
  try { return await req.json(); } catch (e) { return null; }
+}
+
+
+function b64ToBytes(b64){
+ const bin = atob(String(b64));
+ const out = new Uint8Array(bin.length);
+ for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+ return out;
+}
+
+// قراءة ترويسة WAV: الطول بالثواني + المعدل والقنوات. بترجّع null لو الملف مش WAV مفهوم.
+function wavInfo(bytes){
+ if (!bytes || bytes.length < 44) return null;
+ const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+ const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+ if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+ let off = 12, fmt = null, dataLen = 0;
+ while (off + 8 <= bytes.length) {
+ const id = tag(off), sz = dv.getUint32(off + 4, true);
+ if (id === 'fmt ' && off + 24 <= bytes.length) {
+ fmt = { ch: dv.getUint16(off + 10, true), rate: dv.getUint32(off + 12, true), bits: dv.getUint16(off + 22, true) };
+ } else if (id === 'data') {
+ dataLen = Math.min(sz, bytes.length - (off + 8));
+ break;
+ }
+ off += 8 + sz + (sz % 2);
+ }
+ if (!fmt || !dataLen || !fmt.rate || !fmt.ch) return null;
+ const perSec = fmt.rate * fmt.ch * ((fmt.bits || 16) / 8);
+ return { seconds: dataLen / perSec, rate: fmt.rate, channels: fmt.ch, bits: fmt.bits || 16 };
+}
+
+function round2(n){ return Math.round(Number(n) * 100) / 100; }
+
+// تنضيف مقاطع التفريغ: مرتّبة، مش متداخلة، t0 < t1، نص مش فاضي، وأقصى 40 مقطع.
+function normalizeSegments(raw, maxSec){
+ const list = Array.isArray(raw) ? raw : [];
+ const out = [];
+ for (const s of list) {
+ const text = String((s && (s.text != null ? s.text : s.content)) || '').trim();
+ if (!text) continue;
+ let t0 = Number(s.t0 != null ? s.t0 : s.start);
+ let t1 = Number(s.t1 != null ? s.t1 : s.end);
+ if (!isFinite(t0) || t0 < 0) t0 = out.length ? out[out.length - 1].t1 : 0;
+ if (!isFinite(t1) || t1 <= t0) t1 = t0 + Math.max(0.6, Math.min(6, text.split(/\s+/).length / 2.6));
+ if (maxSec > 0 && t1 > maxSec) t1 = maxSec;
+ if (t1 <= t0) continue;
+ out.push({ t0: round2(t0), t1: round2(t1), text });
+ }
+ out.sort((a, b) => a.t0 - b.t0);
+ for (let i = 1; i < out.length; i++) {
+ if (out[i].t0 < out[i - 1].t1) out[i].t0 = out[i - 1].t1;
+ if (out[i].t1 <= out[i].t0) out[i].t1 = round2(out[i].t0 + 0.4);
+ }
+ if (out.length > 40) {
+ const head = out.slice(0, 39);
+ const rest = out.slice(39);
+ head.push({ t0: rest[0].t0, t1: rest[rest.length - 1].t1, text: rest.map(x => x.text).join(' ') });
+ return head;
+ }
+ return out;
+}
+
+function transcribePrompt(hint){
+ return 'فرّغ الكلام اللي في التسجيل ده حرفيًا زي ما اتقال، من غير ترجمة ومن غير إعادة صياغة ومن غير تأليف. '
+ + 'قسّمه لمقاطع حسب الجُمل أو الوقفات. '
+ + 'رجّع JSON بس بالشكل ده: {"segments":[{"start":0.0,"end":1.5,"text":"..."}]} '
+ + 'والأوقات بالثواني من أول التسجيل، وكل مقطع نصه مش فاضي.'
+ + (hint ? (' لغة الكلام: ' + String(hint).slice(0, 20) + '.') : '');
 }
 
 const CONTRACT = `المخطط (spec) — JSON واحد بس، من غير أي شرح قبله أو بعده:
@@ -137,7 +211,7 @@ export default {
  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
 
  if (url.pathname === '/' || url.pathname === '/health') {
- return new Response(JSON.stringify({ ok: true, service: 'laqta-proxy', model, device_cap: deviceCap, site_cap: siteCap, tts_model: env.TTS_MODEL || DEFAULT_TTS_MODEL, tts: true }), { status: 200, headers: H });
+ return new Response(JSON.stringify({ ok: true, service: 'laqta-proxy', model, device_cap: deviceCap, site_cap: siteCap, tts_model: env.TTS_MODEL || DEFAULT_TTS_MODEL, tts: true, transcribe_model: env.TRANSCRIBE_MODEL || DEFAULT_TRANSCRIBE_MODEL, transcribe: true, transcribe_device_cap: Number(env.TRANSCRIBE_DEVICE_CAP || DEFAULT_TRANSCRIBE_DEVICE_CAP), transcribe_site_cap: Number(env.TRANSCRIBE_SITE_CAP || DEFAULT_TRANSCRIBE_SITE_CAP) }), { status: 200, headers: H });
  }
 
  // لوحة العدّادات: محتاجة ADMIN_TOKEN (هيدر x-admin-token أو ?token=)
@@ -234,6 +308,109 @@ export default {
  const afterDev = await bumpCount(env, devKey);
  const afterSite = await bumpCount(env, 'tg:' + day);
  return new Response(JSON.stringify({ audio: audio.data, mime: audio.mime, model: ttsModel, voice, used: afterDev, cap: exempt ? 0 : ttsDeviceCap, site_used: afterSite, site_cap: ttsSiteCap }), { status: 200, headers: H });
+ }
+
+ if (url.pathname === '/api/transcribe') {
+ if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'استخدم POST' }), { status: 405, headers: H });
+
+ const device = deviceOf(req, url);
+ if (!device) return new Response(JSON.stringify({ error: 'مفيش معرّف جهاز.' }), { status: 400, headers: H });
+ if (!/^[A-Za-z0-9._-]{8,128}$/.test(device)) return new Response(JSON.stringify({ error: 'معرّف الجهاز مش صالح.' }), { status: 400, headers: H });
+
+ const tModel = env.TRANSCRIBE_MODEL || DEFAULT_TRANSCRIBE_MODEL;
+ const tDeviceCap = Number(env.TRANSCRIBE_DEVICE_CAP || DEFAULT_TRANSCRIBE_DEVICE_CAP);
+ const tSiteCap = Number(env.TRANSCRIBE_SITE_CAP || DEFAULT_TRANSCRIBE_SITE_CAP);
+ const day = dayKey();
+
+ const siteUsed = await getCount(env, 'rg:' + day);
+ if (tSiteCap > 0 && siteUsed >= tSiteCap) {
+ return new Response(JSON.stringify({ error: 'حد التفريغ اليومي للموقع خلص. جرّب بكرة.', used: siteUsed, cap: tSiteCap }), { status: 429, headers: H });
+ }
+ const exempt = allowedDevices(env).includes(device);
+ const devKey = 'rv:' + device + ':' + day;
+ const devUsed = await getCount(env, devKey);
+ if (!exempt && tDeviceCap > 0 && devUsed >= tDeviceCap) {
+ return new Response(JSON.stringify({ error: 'وصلت حد التفريغ اليومي (' + tDeviceCap + '). جرّب بكرة.', used: devUsed, cap: tDeviceCap }), { status: 429, headers: H });
+ }
+
+ const body = await readJSON(req);
+ const b64 = body && typeof body.audio === 'string' ? body.audio.trim() : '';
+ if (!b64) return new Response(JSON.stringify({ error: 'الصوت فاضي أو مش مقروء.' }), { status: 400, headers: H });
+ if (b64.length > MAX_AUDIO_B64) {
+ return new Response(JSON.stringify({ error: 'التسجيل كبير جدًا (أقصى 6 ميجا). قصّره وجرّب تاني.' }), { status: 413, headers: H });
+ }
+ if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
+
+ let bytes;
+ try { bytes = b64ToBytes(b64); } catch (e) { bytes = null; }
+ if (!bytes || !bytes.length) return new Response(JSON.stringify({ error: 'الصوت مش مقروء (base64 غلط).' }), { status: 400, headers: H });
+
+ const mime = String((body && body.mime) || 'audio/wav');
+ const info = /wav|wave/i.test(mime) || (bytes[0] === 82 && bytes[1] === 73) ? wavInfo(bytes) : null;
+ let seconds = info ? info.seconds : Number(body && body.duration);
+ if (!isFinite(seconds) || seconds <= 0) {
+ return new Response(JSON.stringify({ error: 'مش قادر أحدد طول التسجيل. ابعت WAV فيه ترويسة سليمة أو ابعت الطول في duration.' }), { status: 400, headers: H });
+ }
+ if (seconds > MAX_AUDIO_SECONDS) {
+ return new Response(JSON.stringify({ error: 'التسجيل أطول من ' + MAX_AUDIO_SECONDS + ' ثانية. قصّره وجرّب تاني.' }), { status: 413, headers: H });
+ }
+
+ const gemMime = /wav|wave/i.test(mime) ? 'audio/wav' : mime;
+ let data = null, status = 500;
+ try {
+ const r = await fetch(
+ 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(tModel) + ':generateContent',
+ {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+ body: JSON.stringify({
+ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: gemMime, data: b64 } }, { text: transcribePrompt(body && body.hint) }] }],
+ generationConfig: { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 4096 },
+ }),
+ }
+ );
+ status = r.status;
+ data = await r.json().catch(() => null);
+ } catch (e) {
+ return new Response(JSON.stringify({ error: 'مش قادر أوصل للموديل: ' + (e && e.message ? e.message : 'خطأ شبكة') }), { status: 502, headers: H });
+ }
+
+ if (status !== 200) {
+ const msg = data && data.error && data.error.message ? data.error.message : ('HTTP ' + status);
+ return new Response(JSON.stringify({ error: 'موديل التفريغ رفض الطلب: ' + msg }), { status: 502, headers: H });
+ }
+
+ const cand = data && data.candidates && data.candidates[0];
+ const parts = cand && cand.content && cand.content.parts;
+ let text = Array.isArray(parts) ? parts.map(p => p.text || '').join('') : '';
+ text = String(text).replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+ const a = text.indexOf('{'), b = text.lastIndexOf('}');
+ if (a === -1 || b <= a) {
+ const why = (data && data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || 'رد فاضي';
+ return new Response(JSON.stringify({ error: 'رد الموديل مش JSON (' + why + ')' }), { status: 502, headers: H });
+ }
+ let parsed;
+ try { parsed = JSON.parse(text.slice(a, b + 1)); } catch (e) { parsed = null; }
+ if (!parsed || !Array.isArray(parsed.segments)) {
+ return new Response(JSON.stringify({ error: 'رد الموديل مش JSON صالح' }), { status: 502, headers: H });
+ }
+
+ const segments = normalizeSegments(parsed.segments, info ? info.seconds : seconds);
+ if (!segments.length) return new Response(JSON.stringify({ error: 'مفيش كلام مفهوم في التسجيل.' }), { status: 502, headers: H });
+
+ const afterDev = await bumpCount(env, devKey);
+ const afterSite = await bumpCount(env, 'rg:' + day);
+ const fullText = segments.map(s => s.text).join(' ');
+ return new Response(JSON.stringify({
+ text: fullText,
+ segments,
+ model: tModel,
+ seconds: round2(info ? info.seconds : seconds),
+ used: afterDev,
+ cap: exempt ? 0 : tDeviceCap,
+ site_used: afterSite,
+ site_cap: tSiteCap,
+ }), { status: 200, headers: H });
  }
 
  if (url.pathname !== '/api/spec') {
