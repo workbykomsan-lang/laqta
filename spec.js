@@ -1,7 +1,7 @@
 /* spec.js — المواصفات: المخطط، المحلّل الحتمي (بدون أي موديل)، وأوامر الشات.
    نفس السكريبت + نفس الخيارات = نفس المواصفات، كل مرة. */
 
-import { pickVisual } from './visuals.js';
+import { pickVisual, pickMeaningVisual } from './visuals.js';
 
 export const VERSION = '1.0';
 
@@ -317,7 +317,7 @@ export function normalize(spec){
   let t = 0;
   s.scenes = (s.scenes || []).map((sc, i) => {
     // الشكل: الموديل ممكن يحدده، وإلا بنستنتجه من الكلام
-    if (sc.visual === undefined) sc.visual = pickVisual(sc.text) || null;
+    if (sc.visual === undefined) sc.visual = pickMeaningVisual(sc.text) || pickVisual(sc.text) || null;
     const wc = words(sc.text || '').length;
     const dur = Math.max(0.6, (Number(sc.t1) - Number(sc.t0)) || (wc / 2.6 + 0.4));
     const t0 = +t.toFixed(3);
@@ -331,7 +331,7 @@ export function normalize(spec){
       kicker: sc.kicker || '',
       emphasis: Array.isArray(sc.emphasis) ? sc.emphasis : [],
       bg: sc.bg || BACKGROUNDS[i % BACKGROUNDS.length],
-      visual: sc.visual !== undefined ? sc.visual : (pickVisual(sc.text) || null),
+      visual: sc.visual !== undefined ? sc.visual : (pickMeaningVisual(sc.text) || pickVisual(sc.text) || null),
     };
   });
   // مشهد طويل يتقسّم لمشاهد قصيرة، وكل واحد ياخد جزء من الزمن بنسبة كلامه
@@ -362,7 +362,7 @@ export function normalize(spec){
       acc += share;
     });
   }
-  s.scenes = expanded.map(sc => ({ ...sc, visual: sc.visual !== undefined ? sc.visual : (pickVisual(sc.text) || null) }));
+  s.scenes = expanded.map(sc => ({ ...sc, visual: sc.visual !== undefined ? sc.visual : (pickMeaningVisual(sc.text) || pickVisual(sc.text) || null) }));
   s.meta.duration = +(Math.max(0, s.scenes.length ? s.scenes[s.scenes.length - 1].t1 : 0)).toFixed(3);
   s.meta.duration = +(Math.max(0, t - 0.02)).toFixed(3);
   s.meta.duration = +(Math.max(0, s.scenes.length ? s.scenes[s.scenes.length - 1].t1 : 0)).toFixed(3);
