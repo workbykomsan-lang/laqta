@@ -1,0 +1,326 @@
+/* render.js — محرّك الرسم. كل إطار دالة حتمية في (المواصفات، الزمن).
+   مفيش Math.random ولا Date.now ولا أي حالة خارجية: نفس t = نفس البكسل. */
+
+import { FONTS } from './spec.js';
+
+export const W = 1080, H = 1920;
+
+/* ───────── easing ───────── */
+const EASE = {
+  outExpo:  p => p === 1 ? 1 : 1 - Math.pow(2, -10 * p),
+  outCubic: p => 1 - Math.pow(1 - p, 3),
+  outBack:  p => { const c = 1.70158; const q = p - 1; return 1 + (c + 1) * q * q * q + c * q * q; },
+  outQuint: p => 1 - Math.pow(1 - p, 5),
+  inOut:    p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2,
+};
+export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = (name, p) => (EASE[name] || EASE.outExpo)(clamp(p));
+
+/* ───────── نص ───────── */
+const PUNCT = /^[^\u0621-\u064A\u0660-\u0669A-Za-z0-9%٪#]+|[^\u0621-\u064A\u0660-\u0669A-Za-z0-9%٪#]+$/g;
+const norm = s => String(s).replace(PUNCT, '');
+
+function tokensOf(text, emphasis){
+  const em = new Set((emphasis || []).map(norm));
+  return text.split(/\s+/).filter(Boolean).map(w => ({ w, em: em.has(norm(w)) }));
+}
+
+function wrap(ctx, toks, maxW){
+  const lines = []; let cur = []; let curW = 0;
+  const sp = ctx.measureText(' ').width;
+  for (const tk of toks) {
+    const w = ctx.measureText(tk.w).width;
+    const add = cur.length ? w + sp : w;
+    if (cur.length && curW + add > maxW) { lines.push(cur); cur = [tk]; curW = w; }
+    else { cur.push(tk); curW += add; }
+  }
+  if (cur.length) lines.push(cur);
+  return lines;
+}
+
+function setFont(ctx, size, weight, family){
+  ctx.font = `${weight} ${Math.round(size)}px ${family}`;
+}
+
+/* يختار أكبر حجم خط يدخل في المساحة، ويرجّع الأسطر */
+function fit(ctx, text, emphasis, box, o){
+  const { weight = 700, family = FONTS.display, maxSize = 110, minSize = 34, lineH = 1.28 } = o;
+  let size = maxSize;
+  while (size >= minSize) {
+    setFont(ctx, size, weight, family);
+    const lines = wrap(ctx, tokensOf(text, emphasis), box.w);
+    const h = lines.length * size * lineH;
+    const widest = Math.max(...lines.map(l => l.reduce((a, tk, i) => a + ctx.measureText(tk.w).width + (i ? ctx.measureText(' ').width : 0), 0)));
+    if (h <= box.h && widest <= box.w) return { size, lines, lineH, family, weight };
+    size -= 4;
+  }
+  setFont(ctx, minSize, weight, family);
+  return { size: minSize, lines: wrap(ctx, tokensOf(text, emphasis), box.w), lineH, family, weight };
+}
+
+function drawLines(ctx, fitRes, cx, cy, color, accent, opts = {}){
+  const { size, lines, lineH, family, weight } = fitRes;
+  const lh = size * lineH;
+  const total = lines.length * lh;
+  const sp = ctx.measureText(' ').width;
+  ctx.textBaseline = 'middle';
+  ctx.direction = 'rtl';
+  let bottom = cy;
+  lines.forEach((line, li) => {
+    const y = cy - total / 2 + lh / 2 + li * lh;
+    const widths = line.map(tk => ctx.measureText(tk.w).width);
+    const lineW = widths.reduce((a, b) => a + b, 0) + sp * (line.length - 1);
+    // RTL: أول كلمة منطقية = أقصى اليمين. نرسم من الشمال لليمين بترتيب معكوس.
+    let x = cx - lineW / 2;
+    for (let i = line.length - 1; i >= 0; i--) {
+      const tk = line[i];
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tk.em ? accent : color;
+      ctx.fillText(tk.w, x, y);
+      x += widths[i] + sp;
+    }
+    bottom = y + lh / 2;
+  });
+  return bottom;
+}
+
+/* ───────── خلفيات ───────── */
+function bg(ctx, kind, th, t){
+  ctx.fillStyle = th.bg;
+  ctx.fillRect(0, 0, W, H);
+  const accent = th.accent;
+  ctx.save();
+  if (kind === 'grid') {
+    const step = 90, drift = (t * 14) % step;
+    ctx.strokeStyle = hexA(accent, .10);
+    ctx.lineWidth = 2;
+    for (let x = -step + drift; x < W + step; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = -step + drift; y < H + step; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  } else if (kind === 'dots') {
+    const step = 74, drift = (t * 10) % step;
+    ctx.fillStyle = hexA(accent, .16);
+    for (let y = -step + drift; y < H + step; y += step)
+      for (let x = (Math.round(y / step) % 2 ? step / 2 : 0) - step; x < W + step; x += step) {
+        ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 6.2832); ctx.fill();
+      }
+  } else if (kind === 'rays') {
+    const cx = W * .5, cy = H * .34;
+    ctx.translate(cx, cy); ctx.rotate(t * .12);
+    for (let i = 0; i < 14; i++) {
+      ctx.rotate(6.2832 / 14);
+      const g = ctx.createLinearGradient(0, 0, 0, 1400);
+      g.addColorStop(0, hexA(accent, .13)); g.addColorStop(1, hexA(accent, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(120, 1500); ctx.lineTo(-120, 1500); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // تعتيم خفيف فوق وتحت عشان النص يبان
+  const g2 = ctx.createLinearGradient(0, 0, 0, H);
+  g2.addColorStop(0, hexA('#000000', .22));
+  g2.addColorStop(.35, hexA('#000000', 0));
+  g2.addColorStop(.72, hexA('#000000', 0));
+  g2.addColorStop(1, hexA('#000000', .30));
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+}
+
+function hexA(hex, a){
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+/* ───────── إطار الفيديو ───────── */
+function roundRect(ctx, x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle){
+  const vw = video.videoWidth || 1080, vh = video.videoHeight || 1920;
+  const s = Math.max(w / vw, h / vh) * (zoom / 100);
+  const dw = vw * s, dh = vh * s;
+  ctx.save();
+  if (circle) {
+    ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, 6.2832); ctx.clip();
+  } else {
+    roundRect(ctx, x, y, w, h, radius); ctx.clip();
+  }
+  try { ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
+  catch (e) { ctx.fillStyle = '#0A0F0C'; ctx.fillRect(x, y, w, h); }
+  ctx.restore();
+  if (!circle) {
+    ctx.save();
+    roundRect(ctx, x, y, w, h, radius);
+    ctx.strokeStyle = hexA('#FFFFFF', .18); ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* ───────── مشهد ───────── */
+function sceneAlpha(sc, t, mo){
+  const lt = t - sc.t0, dur = sc.t1 - sc.t0;
+  const inP = clamp(lt / Math.max(.05, mo.inDur));
+  const outP = clamp((sc.t1 - t) / Math.max(.05, mo.outDur));
+  return { lt, dur, inP, outP: Math.min(inP, outP), a: Math.min(inP, outP) };
+}
+
+function drawScene(ctx, sc, spec, t, assets){
+  const th = spec.theme, mo = spec.motion;
+  const { lt, inP, a } = sceneAlpha(sc, t, mo);
+  if (a <= 0.001) return;
+
+  const hasFoot = !!assets.video && spec.footage.src === 'upload' &&
+    (spec.footage.scope === 'all' || sc.type === 'line' || sc.type === 'quote');
+  const layout = hasFoot ? spec.footage.layout : 'none';
+
+  // منطقة النص
+  let box = { x: 84, y: 470, w: W - 168, h: 980 };
+  if (layout === 'bottom') box = { x: 84, y: 300, w: W - 168, h: 830 };
+  if (layout === 'top')    box = { x: 84, y: 900, w: W - 168, h: 760 };
+  if (layout === 'full')   box = { x: 84, y: 620, w: W - 168, h: 700 };
+  if (layout === 'circle') box = { x: 84, y: 820, w: W - 168, h: 800 };
+
+  const e = ease(mo.ease, inP);
+  const slide = (1 - e) * 46 * (mo.scale >= 1 ? 1 : -1);
+  const scaleIn = mo.scale >= 1 ? (0.94 + 0.06 * e) : 1;
+
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(0, slide);
+
+  if (sc.kicker) {
+    setFont(ctx, 30, 700, FONTS.text);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
+    const kw = ctx.measureText(sc.kicker).width + 54;
+    const ky = box.y + 46;
+    ctx.fillStyle = hexA(th.accent, .16);
+    roundRect(ctx, W / 2 - kw / 2, ky - 26, kw, 52, 26); ctx.fill();
+    ctx.strokeStyle = hexA(th.accent, .5); ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = th.accent;
+    ctx.fillText(sc.kicker, W / 2, ky + 1);
+  }
+
+  const cy = box.y + box.h / 2 + (sc.kicker ? 34 : 0);
+  let textBottom = cy;
+
+  if (sc.type === 'stat') {
+    // رقم كبير + باقي الجملة تحته
+    const numM = sc.text.match(/[\d\u0660-\u0669][\d\u0660-\u0669.,%٪]*/);
+    const num = numM ? numM[0] : '';
+    const rest = numM ? sc.text.replace(numM[0], '').replace(/^[\s،,:—-]+/, '').trim() : sc.text;
+    if (num) {
+      const f2 = fit(ctx, num, [], { w: box.w, h: 340 }, { maxSize: 300, minSize: 120, weight: 800, family: FONTS.display, lineH: 1.02 });
+      drawLines(ctx, f2, W / 2, cy - 120, th.accent, th.accent);
+    }
+    const f1 = fit(ctx, rest, sc.emphasis, { w: box.w, h: box.h - 320 }, { maxSize: 74, minSize: 34, weight: 600, family: FONTS.text, lineH: 1.4 });
+    textBottom = drawLines(ctx, f1, W / 2, cy + 170, th.ink, th.accent);
+  } else if (sc.type === 'cta') {
+    const f1 = fit(ctx, sc.text, sc.emphasis, { w: box.w - 60, h: box.h * .7 }, { maxSize: 86, minSize: 40, weight: 700, family: FONTS.display, lineH: 1.3 });
+    textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    // زر تحت النص
+    const by = cy + (f1.lines.length * f1.size * 1.3) / 2 + 90;
+    setFont(ctx, 40, 700, FONTS.display);
+    const label = 'من هنا';
+    const bw = ctx.measureText(label).width + 120;
+    ctx.fillStyle = th.accent;
+    roundRect(ctx, W / 2 - bw / 2, by - 44, bw, 88, 44); ctx.fill();
+    ctx.fillStyle = th.bg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, W / 2, by + 2);
+  } else if (sc.type === 'list') {
+    const parts = sc.text.split(/\s*[،,؛]\s*/).map(s => s.trim()).filter(Boolean);
+    const items = parts.length > 1 ? parts : [sc.text];
+    const lh = Math.min(150, (box.h - 40) / items.length);
+    const startY = cy - (items.length - 1) * lh / 2;
+    items.forEach((it, i) => {
+      const ap = ease(mo.ease, clamp((lt - i * mo.stagger) / Math.max(.05, mo.inDur)));
+      ctx.save();
+      ctx.globalAlpha = a * clamp(ap * 1.4);
+      const yy = startY + i * lh + (1 - ap) * 30;
+      ctx.fillStyle = th.accent;
+      ctx.beginPath(); ctx.arc(W - 110, yy, 11, 0, 6.2832); ctx.fill();
+      const f = fit(ctx, it, [], { w: box.w - 80, h: lh * .9 }, { maxSize: 76, minSize: 30, weight: 600, family: FONTS.text, lineH: 1.25 });
+      textBottom = drawLines(ctx, f, (W - 150) / 2, yy, th.ink, th.accent);
+      ctx.restore();
+    });
+  } else if (sc.type === 'quote') {
+    ctx.save();
+    ctx.globalAlpha = a * .9;
+    setFont(ctx, 260, 800, FONTS.display);
+    ctx.fillStyle = hexA(th.accent, .22); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('”', W / 2, cy - box.h * .30);
+    ctx.restore();
+    const f1 = fit(ctx, sc.text, sc.emphasis, box, { maxSize: 92, minSize: 38, weight: 600, family: FONTS.text, lineH: 1.45 });
+    textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+  } else {
+    // hook / line
+    const maxSize = sc.type === 'hook' ? 118 : 96;
+    const f1 = fit(ctx, sc.text, sc.emphasis, box, { maxSize, minSize: 36, weight: 800, family: FONTS.display, lineH: 1.26 });
+    ctx.save();
+    ctx.translate(W / 2, cy); ctx.scale(scaleIn, scaleIn); ctx.translate(-W / 2, -cy);
+    textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    ctx.restore();
+  }
+
+  // خط تمييز تحت النص
+  const up = ease(mo.ease, clamp((lt - .1) / .5));
+  const uy = Math.min(box.y + box.h - 6, (textBottom || cy) + 52);
+  ctx.fillStyle = hexA(th.accent, .85);
+  ctx.fillRect(W / 2 - 60 * up, uy, 120 * up, 6);
+
+  ctx.restore();
+
+  // الفيديو
+  if (hasFoot) {
+    const z = Number(spec.footage.zoom) || 115;
+    if (layout === 'bottom') drawVideoCover(ctx, assets.video, 70, 1210, W - 140, 560, z, 44, false);
+    else if (layout === 'top') drawVideoCover(ctx, assets.video, 70, 200, W - 140, 660, z, 44, false);
+    else if (layout === 'full') {
+      ctx.save(); ctx.globalAlpha = 1;
+      drawVideoCover(ctx, assets.video, 0, 0, W, H, z, 0, false);
+      ctx.fillStyle = hexA('#000000', .55); ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    } else if (layout === 'circle') drawVideoCover(ctx, assets.video, W / 2 - 230, 300, 460, 460, z, 0, true);
+  }
+}
+
+/* ───────── الإطار الكامل ───────── */
+export function drawFrame(ctx, spec, t, assets = {}){
+  const th = spec.theme;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const scene = spec.scenes.find(s => t >= s.t0 && t < s.t1) || spec.scenes[spec.scenes.length - 1];
+  const kind = scene ? scene.bg : 'solid';
+  bg(ctx, kind, th, t);
+
+  if (scene) drawScene(ctx, scene, spec, t, assets);
+
+  // شريط تقدم رفيع
+  const prog = clamp(t / Math.max(.001, spec.meta.duration));
+  ctx.fillStyle = hexA('#FFFFFF', .12);
+  ctx.fillRect(0, H - 8, W, 8);
+  ctx.fillStyle = th.accent;
+  ctx.fillRect(0, H - 8, W * prog, 8);
+
+  ctx.restore();
+}
+
+/* الخطوط لازم تكون محمّلة قبل أول قياس */
+export async function ensureFonts(){
+  if (!document.fonts || !document.fonts.load) return;
+  const loads = [];
+  for (const w of [400, 500, 600, 700, 800]) {
+    loads.push(document.fonts.load(`${w} 64px Changa`, 'أبجد').catch(() => null));
+    loads.push(document.fonts.load(`${w} 64px "IBM Plex Sans Arabic"`, 'أبجد').catch(() => null));
+  }
+  await Promise.all(loads);
+  try { await document.fonts.ready; } catch (e) {}
+}
