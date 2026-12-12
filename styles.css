@@ -211,3 +211,22 @@ details.adv .field{margin-top:12px}
 .step{min-height:46px;font-size:14px}
 .step span{font-size:14px}
 @media (max-width:400px){.step{font-size:13px}.step span{font-size:13px}}
+
+/* ── صف الصوت ── */
+.voicerow{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:16px 0 8px;padding:12px 16px;border-radius:16px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(254,199,0,.18);
+}
+.voicerow .switch{display:flex;align-items:center;gap:11px;font-size:15px;font-weight:600;cursor:pointer;margin:0}
+.voicerow .switch input{
+  appearance:none;-webkit-appearance:none;width:46px;height:27px;border-radius:999px;
+  background:rgba(255,255,255,.18);position:relative;cursor:pointer;transition:.18s;flex:none;
+}
+.voicerow .switch input::after{
+  content:'';position:absolute;top:3px;inset-inline-start:3px;width:21px;height:21px;border-radius:50%;
+  background:#FFF6DF;transition:.18s;
+}
+.voicerow .switch input:checked{background:var(--yellow)}
+.voicerow .switch input:checked::after{transform:translateX(-19px);background:#02462E}
+.voicerow .btn{padding:8px 16px;font-size:14px;flex:none}
