@@ -104,6 +104,14 @@ function bg(ctx, kind, th, t){
       for (let x = (Math.round(y / step) % 2 ? step / 2 : 0) - step; x < W + step; x += step) {
         ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 6.2832); ctx.fill();
       }
+  } else if (kind === 'band') {
+    // شريط لون تاني في النص + تدرّج هادي
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, hexA(th.accent2 || accent, .28));
+    g.addColorStop(.55, hexA(th.bg, 0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = hexA(th.accent2 || accent, .22);
+    ctx.fillRect(0, H * .52, W, 6);
   } else if (kind === 'rays') {
     const cx = W * .5, cy = H * .34;
     ctx.translate(cx, cy); ctx.rotate(t * .12);
@@ -241,6 +249,8 @@ function drawScene(ctx, sc, spec, t, assets){
 
   // منطقة النص
   let box = { x: 84, y: 470, w: W - 168, h: 980 };
+  // بعض القوالب بتستخدم عمود أضيق على اليمين (تخطيط تحريري مش نص في النص)
+  if (th.col === 'right') box = { x: W - 96 - (W * 0.68), y: box.y, w: W * 0.68, h: box.h };
   if (layout === 'bottom') box = { x: 84, y: 300, w: W - 168, h: 830 };
   if (layout === 'top')    box = { x: 84, y: 900, w: W - 168, h: 760 };
   if (layout === 'full')   box = { x: 84, y: 620, w: W - 168, h: 700 };
@@ -255,6 +265,7 @@ function drawScene(ctx, sc, spec, t, assets){
     box = { ...box, y: box.y + visH * 0.92, h: Math.max(300, box.h - visH * 0.92) };
   }
 
+  const cxText = th.col === 'right' ? box.x + box.w / 2 : W / 2;
   const e = ease(mo.ease, inP);
   const slide = (1 - e) * 46 * (mo.scale >= 1 ? 1 : -1);
   const scaleIn = mo.scale >= 1 ? (0.94 + 0.06 * e) : 1;
@@ -268,11 +279,17 @@ function drawScene(ctx, sc, spec, t, assets){
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
     const kw = ctx.measureText(sc.kicker).width + 54;
     const ky = box.y + 46;
-    ctx.fillStyle = hexA(th.accent, .16);
-    roundRect(ctx, W / 2 - kw / 2, ky - 26, kw, 52, 26); ctx.fill();
-    ctx.strokeStyle = hexA(th.accent, .5); ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = th.accent;
-    ctx.fillText(sc.kicker, W / 2, ky + 1);
+    if (th.kicker === 'plain') {
+      ctx.fillStyle = th.accent;
+      ctx.fillText(sc.kicker, cxText, ky + 1);
+      ctx.fillRect(cxText - 26, ky + 26, 52, 4);
+    } else {
+      ctx.fillStyle = hexA(th.accent, .16);
+      roundRect(ctx, cxText - kw / 2, ky - 26, kw, 52, 26); ctx.fill();
+      ctx.strokeStyle = hexA(th.accent, .5); ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = th.accent;
+      ctx.fillText(sc.kicker, cxText, ky + 1);
+    }
   }
 
   const cy = box.y + box.h / 2 + (sc.kicker ? 34 : 0);
@@ -285,19 +302,19 @@ function drawScene(ctx, sc, spec, t, assets){
     const rest = numM ? sc.text.replace(numM[0], '').replace(/^[\s،,:—-]+/, '').trim() : sc.text;
     if (num) {
       const f2 = fit(ctx, num, [], { w: box.w, h: 340 }, { maxSize: 300, minSize: 120, weight: 800, family: FONTS.display, lineH: 1.02 });
-      drawLines(ctx, f2, W / 2, cy - 120, th.accent, th.accent);
+      drawLines(ctx, f2, cxText, cy - 120, th.accent, th.accent);
     }
     const f1 = fit(ctx, rest, sc.emphasis, { w: box.w, h: box.h - 320 }, { maxSize: 74, minSize: 34, weight: 600, family: FONTS.text, lineH: 1.4 });
-    textBottom = drawLines(ctx, f1, W / 2, cy + 170, th.ink, th.accent);
+    textBottom = drawLines(ctx, f1, cxText, cy + 170, th.ink, th.accent);
   } else if (sc.type === 'cta') {
     const cut = splitHeadline(sc.text, sc.emphasis);
     const f1 = fit(ctx, cut.head, sc.emphasis, { w: box.w - 60, h: box.h * (cut.rest ? .5 : .7) }, { maxSize: 92, minSize: 44, weight: 700, family: FONTS.display, lineH: 1.24 });
-    textBottom = drawLines(ctx, f1, W / 2, cy - (cut.rest ? 60 : 0), th.ink, th.accent);
+    textBottom = drawLines(ctx, f1, cxText, cy - (cut.rest ? 60 : 0), th.ink, th.accent);
     if (cut.rest) {
       const rw = cut.rest.trim().split(/\s+/).filter(Boolean);
       if (rw.length <= 8) {
         const f2 = fit(ctx, cut.rest, [], { w: box.w * .92, h: 70 }, { maxSize: 42, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.3 });
-        if (f2.lines.length === 1) textBottom = drawLines(ctx, f2, W / 2, textBottom + 44, hexA(th.ink, .74), th.accent);
+        if (f2.lines.length === 1) textBottom = drawLines(ctx, f2, cxText, textBottom + 44, hexA(th.ink, .74), th.accent);
       }
     }
     // زر تحت النص
@@ -306,9 +323,9 @@ function drawScene(ctx, sc, spec, t, assets){
     const label = 'من هنا';
     const bw = ctx.measureText(label).width + 120;
     ctx.fillStyle = th.accent;
-    roundRect(ctx, W / 2 - bw / 2, by - 44, bw, 88, 44); ctx.fill();
+    roundRect(ctx, cxText - bw / 2, by - 44, bw, 88, 44); ctx.fill();
     ctx.fillStyle = th.bg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, W / 2, by + 2);
+    ctx.fillText(label, cxText, by + 2);
   } else if (sc.type === 'list') {
     const parts = sc.text.split(/\s*[،,؛]\s*/).map(s => s.trim()).filter(Boolean);
     const items = parts.length > 1 ? parts : [sc.text];
@@ -330,12 +347,12 @@ function drawScene(ctx, sc, spec, t, assets){
     ctx.globalAlpha = a * .9;
     setFont(ctx, 260, 800, FONTS.display);
     ctx.fillStyle = hexA(th.accent, .22); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('”', W / 2, cy - box.h * .30);
+    ctx.fillText('”', cxText, cy - box.h * .30);
     ctx.restore();
     const q = splitHeadline(sc.text, sc.emphasis);
     const qText = q.rest ? q.head + ' ' + q.rest.split(/\s+/).slice(0, 8).join(' ') : q.head;
     const f1 = fit(ctx, qText, sc.emphasis, box, { maxSize: 92, minSize: 38, weight: 600, family: FONTS.text, lineH: 1.45 });
-    textBottom = drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    textBottom = drawLines(ctx, f1, cxText, cy, th.ink, th.accent);
   } else {
     // hook / line: عنوان قصير كبير + تفاصيل أصغر تحته
     const { head, rest } = splitHeadline(sc.text, sc.emphasis);
@@ -344,15 +361,15 @@ function drawScene(ctx, sc, spec, t, assets){
     const f1 = fit(ctx, head, sc.emphasis, headBox, { maxSize, minSize: 46, weight: 800, family: FONTS.display, lineH: 1.2 });
     const headCy = cy - (rest ? 74 : 0);
     ctx.save();
-    ctx.translate(W / 2, headCy); ctx.scale(scaleIn, scaleIn); ctx.translate(-W / 2, -headCy);
-    textBottom = drawLines(ctx, f1, W / 2, headCy, th.ink, th.accent);
+    ctx.translate(cxText, headCy); ctx.scale(scaleIn, scaleIn); ctx.translate(-cxText, -headCy);
+    textBottom = drawLines(ctx, f1, cxText, headCy, th.ink, th.accent);
     ctx.restore();
     if (rest) {
       // سطر واحد بس، وبحد أقصى 8 كلمات، وإلا منعرضهوش خالص
       const rw = rest.trim().split(/\s+/).filter(Boolean);
       if (rw.length <= 8) {
         const f2 = fit(ctx, rest, [], { w: box.w * 0.94, h: 70 }, { maxSize: 44, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.3 });
-        if (f2.lines.length === 1) textBottom = drawLines(ctx, f2, W / 2, textBottom + 48, hexA(th.ink, .74), th.accent);
+        if (f2.lines.length === 1) textBottom = drawLines(ctx, f2, cxText, textBottom + 48, hexA(th.ink, .74), th.accent);
       }
     }
   }
@@ -361,7 +378,7 @@ function drawScene(ctx, sc, spec, t, assets){
   const up = ease(mo.ease, clamp((lt - .1) / .5));
   const uy = Math.min(box.y + box.h - 6, (textBottom || cy) + 52);
   ctx.fillStyle = hexA(th.accent, .85);
-  ctx.fillRect(W / 2 - 60 * up, uy, 120 * up, 6);
+  ctx.fillRect(cxText - 60 * up, uy, 120 * up, 6);
 
   ctx.restore();
 
@@ -377,8 +394,35 @@ function drawScene(ctx, sc, spec, t, assets){
       drawVideoCover(ctx, assets.video, 0, 0, W, H, z, 0, false, ox, oy);
       ctx.fillStyle = hexA('#000000', .55); ctx.fillRect(0, 0, W, H);
       ctx.restore();
-    } else if (layout === 'circle') drawVideoCover(ctx, assets.video, W / 2 - 230, 300, 460, 460, z, 0, true, ox, oy);
+    } else if (layout === 'circle') drawVideoCover(ctx, assets.video, cxText - 230, 300, 460, 460, z, 0, true, ox, oy);
   }
+}
+
+/* زخرفة القالب: إطار داخلي، بلوك لون ورا الكلام، شريط تحت، خط وقاعدة فوق */
+function drawDecor(ctx, th, t){
+  const d = th.decor || 'none';
+  const accent = th.accent;
+  ctx.save();
+  if (d === 'frame') {
+    ctx.strokeStyle = hexA(th.ink, .35); ctx.lineWidth = 5;
+    roundRect(ctx, 46, 46, W - 92, H - 92, 26); ctx.stroke();
+    ctx.strokeStyle = hexA(accent, .9); ctx.lineWidth = 12;
+    ctx.beginPath(); ctx.moveTo(W / 2 - 70, 46); ctx.lineTo(W / 2 + 70, 46); ctx.stroke();
+  } else if (d === 'block') {
+    ctx.fillStyle = hexA(accent, .14);
+    roundRect(ctx, 40, H * .26, W - 80, H * .40, 34); ctx.fill();
+  } else if (d === 'band') {
+    const g = ctx.createLinearGradient(0, H * .78, 0, H);
+    g.addColorStop(0, hexA(th.accent2 || accent, 0));
+    g.addColorStop(1, hexA(th.accent2 || accent, .35));
+    ctx.fillStyle = g; ctx.fillRect(0, H * .78, W, H * .22);
+  } else if (d === 'rule') {
+    ctx.fillStyle = hexA(accent, .95);
+    ctx.fillRect(W - 84 - 150, 150, 150, 8);
+    ctx.fillStyle = hexA(th.ink, .5);
+    ctx.fillRect(W - 84 - 60, 176, 60, 4);
+  }
+  ctx.restore();
 }
 
 /* ───────── الإطار الكامل ───────── */
@@ -398,8 +442,9 @@ export function drawFrame(ctx, spec, t, assets = {}){
     return;
   }
   const scene = scenes.find(s => t >= s.t0 && t < s.t1) || scenes[scenes.length - 1];
-  const kind = scene ? scene.bg : 'solid';
+  const kind = th.bgKind || (scene ? scene.bg : 'solid');
   bg(ctx, kind, th, t);
+  drawDecor(ctx, th, t);
 
   if (scene) drawScene(ctx, scene, spec, t, assets);
 
