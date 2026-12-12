@@ -3,7 +3,7 @@
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION } from './spec.js';
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
-import { analyzeWithModel, getConfig, saveConfig, clearConfig, hasToken, testConnection, validateSpec, DEFAULT_ENDPOINT } from './llm.js';
+import { analyzeWithModel, validateSpec, deviceId } from './llm.js';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -70,35 +70,31 @@ $('to-chat').addEventListener('click', async () => {
   await analyze(text);
 });
 
-/* المحلّل: الموديل لو فيه مفتاح، وإلا (أو لو فشل) القواعد الثابتة */
+/* المحلّل: الخدمة الذكية الأول، ولو مش متاحة أو وصلت الحد، المحلّل الأساسي.
+   العميل مش محتاج يكتب أي حاجة: كل حاجة بتحصل لوحدها. */
 async function analyze(text, opts = {}){
-  const cfg = getConfig();
-  const useModel = cfg.token && cfg.token.length >= 6;
-
-  if (useModel) {
-    const b = bubble('بقرا كلامك…');
-    b.dataset.pending = '1';
-    try {
-      const res = await analyzeWithModel(text, { pace: state.pace, mood: state.mood });
-      b.remove();
-      state.spec = res.spec;
-      renderSpec();
-      bubble('قسّمت كلامك ' + res.spec.scenes.length + ' مشاهد، والريل حوالي ' + Math.round(res.spec.meta.duration) + ' ثانية.' + (res.cap ? ' (استخدمت ' + res.used + ' من ' + res.cap + ' النهارده)' : ''));
-      bubble('تحب أغيّر إيه؟');
-      chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
-      return;
-    } catch (e) {
-      b.remove();
-      bubble('مشكلة في كود الدخول: ' + (e && e.message ? e.message : e));
-      bubble('كملت بالطريقة العادية، الريل هيطلع زي ما هو.');
-    }
+  $('chat').innerHTML = '';
+  const b = bubble('بقرا كلامك…');
+  try {
+    const res = await analyzeWithModel(text, { pace: state.pace, mood: state.mood });
+    b.remove();
+    state.spec = res.spec;
+    renderSpec();
+    bubble('قسّمت كلامك ' + res.spec.scenes.length + ' مشاهد، والريل حوالي ' + Math.round(res.spec.meta.duration) + ' ثانية.');
+    bubble('تحب أغيّر إيه؟');
+    chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
+    return;
+  } catch (e) {
+    b.remove();
+    const msg = e && e.message ? e.message : '';
+    bubble(msg.includes('حد') ? msg : 'هنكمل بالطريقة العادية.');
   }
 
   try {
     state.spec = parseScript(text, { pace: state.pace, mood: state.mood });
   } catch (e) { return bubble('مش قادر أقرأ السكريبت: ' + e.message); }
   renderSpec();
-  startChat(text, !useModel);
+  startChat(text, false);
 }
 
 /* ───────── شات ───────── */
@@ -300,47 +296,9 @@ $('footage').addEventListener('change', async e => {
 });
 
 /* ───────── إعدادات المفتاح ───────── */
-function syncSettingsUI(){
-  const cfg = getConfig();
-  $('token').value = cfg.token;
-  $('endpoint').value = cfg.endpoint || DEFAULT_ENDPOINT;
-  const on = cfg.token && cfg.token.length >= 6;
-  $('key-msg').textContent = on ? 'الكود محفوظ على موبايلك ✓' : '';
-  $('key-msg').className = 'msg';
-}
-$('save-key').addEventListener('click', () => {
-  const token = $('token').value.trim();
-  const endpoint = $('endpoint').value.trim() || DEFAULT_ENDPOINT;
-  if (token.length < 6) { $('key-msg').textContent = 'الكود قصير أو فاضي'; $('key-msg').className = 'msg err'; return; }
-  saveConfig({ token, endpoint });
-  syncSettingsUI();
-});
-$('clear-key').addEventListener('click', () => {
-  clearConfig();
-  $('token').value = '';
-  $('endpoint').value = DEFAULT_ENDPOINT;
-  syncSettingsUI();
-});
-$('test-key').addEventListener('click', async () => {
-  const cfg = getConfig();
-  if (!cfg.token) { $('key-msg').textContent = 'احفظ الكود الأول'; $('key-msg').className = 'msg err'; return; }
-  $('key-msg').className = 'msg';
-  $('key-msg').textContent = 'بختبر الكود…';
-  try {
-    const r = await testConnection();
-    $('key-msg').textContent = 'الكود شغّال ✓';
-  } catch (e) {
-    $('key-msg').textContent = e.message;
-    $('key-msg').className = 'msg err';
-  }
-});
 $('model-again').addEventListener('click', () => {
   if (!state.spec) return go('script');
   const text = $('script').value.trim();
-  if (!hasToken()) {
-    bubble('مفيش كود دخول محفوظ. افتح «عندك كود دخول؟» في أول صفحة.');
-    return;
-  }
   analyze(text);
 });
 
@@ -404,7 +362,7 @@ $('export').addEventListener('click', async () => {
   await ensureFonts();
   fontsReady = true;
   estDur();
-  syncSettingsUI();
+  deviceId();
   if (!supportsWebCodecs() && $('render-lead')) {
     $('render-lead').textContent = 'متصفحك قديم شوية، هينزّل الملف بصيغة WebM. افتح الصفحة في Chrome أو Safari حديث لملف MP4.';
   }
