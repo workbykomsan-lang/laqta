@@ -1,14 +1,14 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122500';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612123300';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612123400';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122500';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122500';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122500';
 import { probeAudio, describeAudio } from './probe.js?v=202612122500';
 import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122500';
 import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122500';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612123300';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612123400';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122500';
 
 const $ = id => document.getElementById(id);
@@ -1576,6 +1576,17 @@ if (exportSilent) exportSilent.addEventListener('click', () => {
   const ex = $('export'); if (ex && !ex.disabled) ex.click();
 });
 
+/* الموسيقى والمؤثرات بتتخلط على الصوت النهائي قبل الترميز — لو الاتنين مقفولين، الصوت زي ما هو */
+function withSoundtrack(pcm, sr){
+  try {
+    if (!pcm || !pcm.length) return pcm;
+    const musicOn = !($('music-on') && $('music-on').value === '0');
+    const sfxOn = !($('sfx-on') && $('sfx-on').value === '0');
+    if (!musicOn && !sfxOn) return pcm;
+    return mixSoundtrack(pcm, sr, state.spec, { music: musicOn, sfx: sfxOn });
+  } catch (e) { return pcm; }
+}
+
 $('export').addEventListener('click', async () => {
   if (!state.spec || state.busy) return;
   state.busy = true;
@@ -1608,7 +1619,7 @@ $('export').addEventListener('click', async () => {
     const uploadMode = !!(state.video && state.spec && state.spec.footage.src === 'upload');
     if (uploadMode && state.clipCut && state.clipCut.pcm) {
       try {
-        audio = await encodeTrack(state.clipCut.pcm, state.clipCut.sr);
+        audio = await encodeTrack(withSoundtrack(state.clipCut.pcm, state.clipCut.sr), state.clipCut.sr);
         if (!audio) audioWhy = 'ترميز الصوت فشل بعد القص';
       } catch (e) { audioWhy = 'خطأ في صوت القص: ' + (e && e.message ? e.message : e); }
       state.audioDiag = { uploadMode, source: 'cut', why: audioWhy || 'ok', got: !!audio, codec: audio ? audio.codec : null, rate: audio ? audio.sampleRate : null };
@@ -1678,7 +1689,7 @@ $('export').addEventListener('click', async () => {
         }
       }
       if (state.voice) {
-        audio = await encodeTrack(state.voice, 24000);
+        audio = await encodeTrack(withSoundtrack(state.voice, 24000), 24000);
         if (!audio) $('export-msg').textContent = 'المتصفح ده مش بيدعم تسجيل الصوت، فهننزّل من غير صوت.';
       }
     }
