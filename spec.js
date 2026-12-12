@@ -302,7 +302,7 @@ export function normalize(spec){
   s.theme = Object.assign({ bg:'#02462E', ink:'#FFF6DF', accent:'#FEC700', accent2:'#5BE49B',
     display:'Changa', text:'IBM Plex Sans Arabic' }, s.theme || {});
   s.motion = Object.assign({ mood:'bold', ease:'outExpo', inDur:.42, outDur:.26, stagger:.06, scale:1, tracking:0, rule:'cut' }, s.motion || {});
-  s.footage = Object.assign({ src:'none', layout:'bottom', zoom:115, start:0, scope:'all' }, s.footage || {});
+  s.footage = Object.assign({ src:'none', layout:'bottom', zoom:115, start:0, scope:'all', offsetX:0, offsetY:0 }, s.footage || {});
 
   let t = 0;
   s.scenes = (s.scenes || []).map((sc, i) => {
