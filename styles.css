@@ -235,3 +235,7 @@ details.adv .field{margin-top:12px}
 .vidcard{margin:20px 0 8px;padding:16px 18px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
 .vidcard b{display:block;font-size:16px;margin-bottom:4px}
 .vidcard .hint{margin:0 0 12px}
+
+/* خانة الملف: الإدخال نفسه ظاهر للّمس (أضمن على iOS) */
+.filebtn{position:relative;overflow:hidden}
+.filehid{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
