@@ -10,6 +10,9 @@
  ALLOWED_DEVICES (Text) معرّفات أجهزة مفصولة بفواصل بتتخطى حد الجهاز (جهاز صاحب الموقع)
  ALLOWED_ORIGIN (Text) https://workbykomsan-lang.github.io
  MODEL (Text) gemini-3.5-flash-lite
+ TTS_MODEL (Text، اختياري) gemini-3.8-flash-lite-tts
+ TTS_DEVICE_CAP (Text، اختياري) أقصى عدد مقاطع صوت لكل جهاز في اليوم (افتراضي 10)
+ TTS_SITE_CAP (Text، اختياري) أقصى عدد مقاطع صوت لكل الموقع في اليوم (افتراضي 300)
  ADMIN_TOKEN (Secret، اختياري) بيفتح /api/usage?token=... لعرض العدّادات
  KV مطلوب: namespace باسم USAGE لتخزين العدّادات.
 */
@@ -18,6 +21,10 @@ const DEFAULT_ORIGIN = 'https://workbykomsan-lang.github.io';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_SITE_CAP = 200;
 const DEFAULT_DEVICE_CAP = 5;
+const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const DEFAULT_TTS_DEVICE_CAP = 10;
+const DEFAULT_TTS_SITE_CAP = 300;
+const DEFAULT_VOICE = 'Kore';
 
 function cors(origin, allowed){
  const ok = origin && (origin === allowed || /^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin));
@@ -54,6 +61,20 @@ async function bumpCount(env, key){
  const n = (await getCount(env, key)) + 1;
  await env.USAGE.put(key, String(n), { expirationTtl: 60 * 60 * 24 * 40 });
  return n;
+}
+
+// استخراج أول بلوك صوت من رد Gemini مهما كان شكله (interactions أو generateContent)
+function findAudio(node){
+ let out = null;
+ const walk = (n) => {
+  if (!n || typeof n !== 'object' || out) return;
+  const mime = n.mime_type || n.mimeType || (n.inlineData && n.inlineData.mimeType) || '';
+  const data = typeof n.data === 'string' ? n.data : (n.inlineData && typeof n.inlineData.data === 'string' ? n.inlineData.data : '');
+  if (data && data.length > 200 && String(mime).indexOf('audio') === 0) { out = { data, mime: String(mime) }; return; }
+  for (const k of Object.keys(n)) walk(n[k]);
+ };
+ walk(node);
+ return out;
 }
 
 async function readJSON(req){
@@ -116,7 +137,7 @@ export default {
  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
 
  if (url.pathname === '/' || url.pathname === '/health') {
- return new Response(JSON.stringify({ ok: true, service: 'laqta-proxy', model, device_cap: deviceCap, site_cap: siteCap }), { status: 200, headers: H });
+ return new Response(JSON.stringify({ ok: true, service: 'laqta-proxy', model, device_cap: deviceCap, site_cap: siteCap, tts_model: env.TTS_MODEL || DEFAULT_TTS_MODEL, tts: true }), { status: 200, headers: H });
  }
 
  // لوحة العدّادات: محتاجة ADMIN_TOKEN (هيدر x-admin-token أو ?token=)
@@ -138,6 +159,81 @@ export default {
  }
  devices.sort((a, b) => b.used - a.used);
  return new Response(JSON.stringify({ day, site: { used: siteUsed, cap: siteCap }, device_cap: deviceCap, allowed: allowedDevices(env).length, devices: devices.slice(0, 50) }), { status: 200, headers: H });
+ }
+
+ if (url.pathname === '/api/tts') {
+ if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'استخدم POST' }), { status: 405, headers: H });
+
+ const device = deviceOf(req, url);
+ if (!device) return new Response(JSON.stringify({ error: 'مفيش معرّف جهاز.' }), { status: 400, headers: H });
+ if (!/^[A-Za-z0-9._-]{8,128}$/.test(device)) return new Response(JSON.stringify({ error: 'معرّف الجهاز مش صالح.' }), { status: 400, headers: H });
+
+ const ttsModel = env.TTS_MODEL || DEFAULT_TTS_MODEL;
+ const ttsDeviceCap = Number(env.TTS_DEVICE_CAP || DEFAULT_TTS_DEVICE_CAP);
+ const ttsSiteCap = Number(env.TTS_SITE_CAP || DEFAULT_TTS_SITE_CAP);
+ const day = dayKey();
+
+ const siteUsed = await getCount(env, 'tg:' + day);
+ if (ttsSiteCap > 0 && siteUsed >= ttsSiteCap) {
+ return new Response(JSON.stringify({ error: 'حد الصوت اليومي للموقع خلص. جرّب بكرة.', used: siteUsed, cap: ttsSiteCap }), { status: 429, headers: H });
+ }
+ const exempt = allowedDevices(env).includes(device);
+ const devKey = 'tv:' + device + ':' + day;
+ const devUsed = await getCount(env, devKey);
+ if (!exempt && ttsDeviceCap > 0 && devUsed >= ttsDeviceCap) {
+ return new Response(JSON.stringify({ error: 'وصلت حد الصوت اليومي (' + ttsDeviceCap + '). جرّب بكرة.', used: devUsed, cap: ttsDeviceCap }), { status: 429, headers: H });
+ }
+
+ const body = await readJSON(req);
+ const text = body && typeof body.text === 'string' ? body.text.trim() : '';
+ if (!text) return new Response(JSON.stringify({ error: 'النص فاضي' }), { status: 400, headers: H });
+ if (text.length > 1500) return new Response(JSON.stringify({ error: 'النص طويل على الصوت (أقصى 1500 حرف)' }), { status: 400, headers: H });
+ if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
+
+ const voice = /^[A-Za-z]{3,24}$/.test(String(body.voice || '')) ? body.voice : DEFAULT_VOICE;
+ const style = typeof body.style === 'string' && body.style.trim() ? body.style.trim().slice(0, 200) : 'صوت مصري طبيعي، واثق ومش متكلف';
+ const apiBase = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
+ // ١) Interactions API (موديلات TTS الجديدة)
+ let audio = null, lastErr = '';
+ try {
+  const r = await fetch(apiBase.replace('/models/', '/interactions'), {
+   method: 'POST',
+   headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+   body: JSON.stringify({
+    model: ttsModel,
+    input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style }] }] }],
+    response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
+    generation_config: { speech_config: [{ voice }] },
+   }),
+  });
+  const data = await r.json().catch(() => null);
+  if (r.status === 200) audio = findAudio(data);
+  else lastErr = 'interactions ' + r.status + ': ' + (data && data.error && data.error.message ? data.error.message : '');
+ } catch (e) { lastErr = 'interactions: ' + (e && e.message ? e.message : 'شبكة'); }
+
+ // ٢) خطة بديلة: generateContent بموديل TTS أقدم
+ if (!audio) {
+  try {
+   const r = await fetch(apiBase + encodeURIComponent('gemini-2.5-flash-preview-tts') + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+    body: JSON.stringify({
+     contents: [{ role: 'user', parts: [{ text }] }],
+     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+    }),
+   });
+   const data = await r.json().catch(() => null);
+   if (r.status === 200) audio = findAudio(data);
+   else lastErr += ' | generateContent ' + r.status + ': ' + (data && data.error && data.error.message ? data.error.message : '');
+  } catch (e) { lastErr += ' | generateContent: ' + (e && e.message ? e.message : 'شبكة'); }
+ }
+
+ if (!audio) return new Response(JSON.stringify({ error: 'الصوت مش راضي يتعمل. ' + lastErr }), { status: 502, headers: H });
+
+ const afterDev = await bumpCount(env, devKey);
+ const afterSite = await bumpCount(env, 'tg:' + day);
+ return new Response(JSON.stringify({ audio: audio.data, mime: audio.mime, model: ttsModel, voice, used: afterDev, cap: exempt ? 0 : ttsDeviceCap, site_used: afterSite, site_cap: ttsSiteCap }), { status: 200, headers: H });
  }
 
  if (url.pathname !== '/api/spec') {
