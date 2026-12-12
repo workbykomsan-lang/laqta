@@ -43,12 +43,19 @@ export async function audioFromFile(file, onProgress, onStage){
 
 /* بفك صوت الملف كامل ونرجّعه كـ AudioBuffer — بنستخدمه في التصدير
    عشان الصوت يبقى من نفس الملف بالظبط، من غير أي تأخير تشغيل. */
-export async function decodeClipAudio(file){
+export async function decodeClipAudio(file, onProgress){
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC || !file) return null;
   const ac = new AC();
   try {
-    const ab = await file.arrayBuffer();
+    // قراية حقيقية للبايتات: بنقيس اللي اتقرا فعلاً بدل ما نفترض
+    const ab = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onprogress = e => { if (onProgress && e.lengthComputable) onProgress(Math.min(1, e.loaded / e.total)); };
+      fr.onload = () => res(fr.result);
+      fr.onerror = () => rej(fr.error || new Error('read failed'));
+      fr.readAsArrayBuffer(file);
+    });
     const buf = await ac.decodeAudioData(ab.slice(0));
     return { buf, sr: buf.sampleRate };
   } catch (e) { return null; }
