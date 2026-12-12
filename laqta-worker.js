@@ -100,23 +100,38 @@ function wavInfo(bytes){
  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
  const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
- let off = 12, fmt = null, dataLen = 0;
+ let off = 12, fmt = null, dataLen = 0, dataOff = 0;
  while (off + 8 <= bytes.length) {
  const id = tag(off), sz = dv.getUint32(off + 4, true);
  if (id === 'fmt ' && off + 24 <= bytes.length) {
  fmt = { ch: dv.getUint16(off + 10, true), rate: dv.getUint32(off + 12, true), bits: dv.getUint16(off + 22, true) };
  } else if (id === 'data') {
  dataLen = Math.min(sz, bytes.length - (off + 8));
+ dataOff = off + 8;
  break;
  }
  off += 8 + sz + (sz % 2);
  }
  if (!fmt || !dataLen || !fmt.rate || !fmt.ch) return null;
  const perSec = fmt.rate * fmt.ch * ((fmt.bits || 16) / 8);
- return { seconds: dataLen / perSec, rate: fmt.rate, channels: fmt.ch, bits: fmt.bits || 16 };
+ return { seconds: dataLen / perSec, rate: fmt.rate, channels: fmt.ch, bits: fmt.bits || 16, offset: dataOff, dataLen };
 }
 
 function round2(n){ return Math.round(Number(n) * 100) / 100; }
+
+// متوسط مستوى الصوت: بيكشف التسجيل الفاضي قبل ما نبعت للموديل (عشان ميتألفش كلام).
+function pcmRms(bytes, info){
+ if (!info || info.bits !== 16 || !info.offset) return -1;
+ const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+ const end = Math.min(bytes.length - 1, info.offset + info.dataLen);
+ let sum = 0, n = 0;
+ for (let i = info.offset; i + 1 < end; i += 2) {
+ const v = dv.getInt16(i, true);
+ sum += v * v;
+ n++;
+ }
+ return n ? Math.sqrt(sum / n) : -1;
+}
 
 // تنضيف مقاطع التفريغ: مرتّبة، مش متداخلة، t0 < t1، نص مش فاضي، وأقصى 40 مقطع.
 function normalizeSegments(raw, maxSec){
@@ -152,7 +167,8 @@ function transcribePrompt(hint){
  + 'قسّمه لمقاطع حسب الجُمل أو الوقفات. '
  + 'رجّع JSON بس بالشكل ده: {"segments":[{"start":0.0,"end":1.5,"text":"..."}]} '
  + 'والأوقات بالثواني من أول التسجيل، وكل مقطع نصه مش فاضي.'
- + (hint ? (' لغة الكلام: ' + String(hint).slice(0, 20) + '.') : '');
+ + (hint ? (' لغة الكلام: ' + String(hint).slice(0, 20) + '.') : '')
+ + ' لو التسجيل مافيهوش كلام مفهوم، رجّع {"segments":[]} ومتخترعش كلام.';
 }
 
 const CONTRACT = `المخطط (spec) — JSON واحد بس، من غير أي شرح قبله أو بعده:
@@ -198,6 +214,42 @@ ${String(script).trim()}
 رجّع JSON بس.`;
 }
 
+function geminiKeys(env){
+ return [env.GEMINI_KEY, env.GEMINI_KEY_2].map(k => String(k || '').trim()).filter(Boolean);
+}
+
+function quotaish(status, data){
+ if (status === 429 || status === 401 || status === 403) return true;
+ const msg = String((data && data.error && (data.error.message || data.error.status)) || '').toLowerCase();
+ return /quota|resource_exhausted|rate limit|exceeded|api key|api_key_invalid|permission/.test(msg);
+}
+
+// يجرّب مفاتيح Gemini بالترتيب: لو مفتاح رجّع حصة أو صلاحية، يتعلّم عليه لليوم وينتقل للتاني.
+async function callModel(env, day, makeReq){
+ const keys = geminiKeys(env);
+ if (!keys.length) return { status: 0, data: null, noKey: true };
+ let last = { status: 0, data: null };
+ for (let i = 0; i < keys.length; i++) {
+ const flag = 'q:' + (i + 1) + ':' + day;
+ if (env.USAGE && (await env.USAGE.get(flag))) continue;
+ let r = null, d = null;
+ try {
+ r = await makeReq(keys[i]);
+ d = await r.json().catch(() => null);
+ } catch (e) {
+ last = { status: 0, data: null, slot: i + 1 };
+ continue;
+ }
+ if (r.status === 200) return { status: 200, data: d, slot: i + 1 };
+ last = { status: r.status, data: d, slot: i + 1 };
+ if (quotaish(r.status, d)) {
+ if (env.USAGE) await env.USAGE.put(flag, '1', { expirationTtl: 60 * 60 * 48 });
+ continue;
+ }
+ }
+ return { status: last.status || 429, data: last.data, allKeysOut: true };
+}
+
 export default {
  async fetch(req, env){
  const url = new URL(req.url);
@@ -232,7 +284,23 @@ export default {
  }
  }
  devices.sort((a, b) => b.used - a.used);
- return new Response(JSON.stringify({ day, site: { used: siteUsed, cap: siteCap }, device_cap: deviceCap, allowed: allowedDevices(env).length, devices: devices.slice(0, 50) }), { status: 200, headers: H });
+ const keyState = [];
+ {
+ const ks = geminiKeys(env);
+ for (let i = 0; i < ks.length; i++) {
+ keyState.push({ slot: i + 1, exhausted_today: !!(env.USAGE && (await env.USAGE.get('q:' + (i + 1) + ':' + day))) });
+ }
+ }
+ return new Response(JSON.stringify({
+ day,
+ site: { used: siteUsed, cap: siteCap },
+ device_cap: deviceCap,
+ allowed: allowedDevices(env).length,
+ keys: keyState,
+ combined_voice_per_device: Number(env.TTS_DEVICE_CAP || DEFAULT_TTS_DEVICE_CAP),
+ combined_voice_per_site: Number(env.TTS_SITE_CAP || DEFAULT_TTS_SITE_CAP),
+ devices: devices.slice(0, 50),
+ }), { status: 200, headers: H });
  }
 
  if (url.pathname === '/api/tts') {
@@ -262,7 +330,7 @@ export default {
  const text = body && typeof body.text === 'string' ? body.text.trim() : '';
  if (!text) return new Response(JSON.stringify({ error: 'النص فاضي' }), { status: 400, headers: H });
  if (text.length > 1500) return new Response(JSON.stringify({ error: 'النص طويل على الصوت (أقصى 1500 حرف)' }), { status: 400, headers: H });
- if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
+ if (!geminiKeys(env).length) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
 
  const voice = /^[A-Za-z]{3,24}$/.test(String(body.voice || '')) ? body.voice : DEFAULT_VOICE;
  const style = typeof body.style === 'string' && body.style.trim() ? body.style.trim().slice(0, 200) : 'صوت مصري طبيعي، واثق ومش متكلف';
@@ -270,37 +338,33 @@ export default {
 
  // ١) Interactions API (موديلات TTS الجديدة)
  let audio = null, lastErr = '';
- try {
-  const r = await fetch(apiBase.replace('/models/', '/interactions'), {
+ {
+  const call = await callModel(env, day, (key) => fetch(apiBase.replace('/models/', '/interactions'), {
    method: 'POST',
-   headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+   headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
    body: JSON.stringify({
     model: ttsModel,
     input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style }] }] }],
     response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
     generation_config: { speech_config: [{ voice }] },
    }),
-  });
-  const data = await r.json().catch(() => null);
-  if (r.status === 200) audio = findAudio(data);
-  else lastErr = 'interactions ' + r.status + ': ' + (data && data.error && data.error.message ? data.error.message : '');
- } catch (e) { lastErr = 'interactions: ' + (e && e.message ? e.message : 'شبكة'); }
+  }));
+  if (call.status === 200) audio = findAudio(call.data);
+  else lastErr = 'interactions ' + call.status + ': ' + (call.data && call.data.error && call.data.error.message ? call.data.error.message : '');
+ }
 
  // ٢) خطة بديلة: generateContent بموديل TTS أقدم
  if (!audio) {
-  try {
-   const r = await fetch(apiBase + encodeURIComponent('gemini-2.5-flash-preview-tts') + ':generateContent', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
-    body: JSON.stringify({
-     contents: [{ role: 'user', parts: [{ text }] }],
-     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
-    }),
-   });
-   const data = await r.json().catch(() => null);
-   if (r.status === 200) audio = findAudio(data);
-   else lastErr += ' | generateContent ' + r.status + ': ' + (data && data.error && data.error.message ? data.error.message : '');
-  } catch (e) { lastErr += ' | generateContent: ' + (e && e.message ? e.message : 'شبكة'); }
+  const call2 = await callModel(env, day, (key) => fetch(apiBase + encodeURIComponent('gemini-2.5-flash-preview-tts') + ':generateContent', {
+   method: 'POST',
+   headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+   body: JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+   }),
+  }));
+  if (call2.status === 200) audio = findAudio(call2.data);
+  else lastErr += ' | generateContent ' + call2.status + ': ' + (call2.data && call2.data.error && call2.data.error.message ? call2.data.error.message : '');
  }
 
  if (!audio) return new Response(JSON.stringify({ error: 'الصوت مش راضي يتعمل. ' + lastErr }), { status: 502, headers: H });
@@ -339,7 +403,7 @@ export default {
  if (b64.length > MAX_AUDIO_B64) {
  return new Response(JSON.stringify({ error: 'التسجيل كبير جدًا (أقصى 6 ميجا). قصّره وجرّب تاني.' }), { status: 413, headers: H });
  }
- if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
+ if (!geminiKeys(env).length) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
 
  let bytes;
  try { bytes = b64ToBytes(b64); } catch (e) { bytes = null; }
@@ -356,25 +420,25 @@ export default {
  }
 
  const gemMime = /wav|wave/i.test(mime) ? 'audio/wav' : mime;
- let data = null, status = 500;
- try {
- const r = await fetch(
+ const rms = pcmRms(bytes, info);
+ if (rms >= 0 && rms < 60) {
+ return new Response(JSON.stringify({ error: 'مفيش كلام مسموع في التسجيل. سجّل تاني بصوت أوضح.' }), { status: 502, headers: H });
+ }
+ const call = await callModel(env, day, (key) => fetch(
  'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(tModel) + ':generateContent',
  {
  method: 'POST',
- headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
- body: JSON.stringify({
+ headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+ body: JSON.stringify(
+{
  contents: [{ role: 'user', parts: [{ inline_data: { mime_type: gemMime, data: b64 } }, { text: transcribePrompt(body && body.hint) }] }],
  generationConfig: { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 4096 },
- }),
  }
- );
- status = r.status;
- data = await r.json().catch(() => null);
- } catch (e) {
- return new Response(JSON.stringify({ error: 'مش قادر أوصل للموديل: ' + (e && e.message ? e.message : 'خطأ شبكة') }), { status: 502, headers: H });
+ ),
  }
-
+ ));
+ const data = call.data;
+ const status = call.status;
  if (status !== 200) {
  const msg = data && data.error && data.error.message ? data.error.message : ('HTTP ' + status);
  return new Response(JSON.stringify({ error: 'موديل التفريغ رفض الطلب: ' + msg }), { status: 502, headers: H });
@@ -440,29 +504,25 @@ export default {
  const script = body && typeof body.script === 'string' ? body.script.trim() : '';
  if (!script) return new Response(JSON.stringify({ error: 'السكريبت فاضي' }), { status: 400, headers: H });
  if (script.length > 8000) return new Response(JSON.stringify({ error: 'السكريبت طويل جدًا (أقصى 8000 حرف)' }), { status: 400, headers: H });
- if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
+ if (!geminiKeys(env).length) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
 
  const prompt = buildPrompt(script, body.mood, body.pace);
 
- let data = null, status = 500;
- try {
- const r = await fetch(
+ const call = await callModel(env, day, (key) => fetch(
  'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
  {
  method: 'POST',
- headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
- body: JSON.stringify({
+ headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+ body: JSON.stringify(
+{
  contents: [{ role: 'user', parts: [{ text: prompt }] }],
  generationConfig: { temperature: 0.65, responseMimeType: 'application/json', maxOutputTokens: 4096 },
- }),
  }
- );
- status = r.status;
- data = await r.json().catch(() => null);
- } catch (e) {
- return new Response(JSON.stringify({ error: 'مش قادر أوصل للموديل: ' + (e && e.message ? e.message : 'خطأ شبكة') }), { status: 502, headers: H });
+ ),
  }
-
+ ));
+ const data = call.data;
+ const status = call.status;
  if (status !== 200) {
  const msg = data && data.error && data.error.message ? data.error.message : ('HTTP ' + status);
  return new Response(JSON.stringify({ error: 'الموديل رفض الطلب: ' + msg }), { status: 502, headers: H });
