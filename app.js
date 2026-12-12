@@ -88,8 +88,9 @@ if (vidIn) vidIn.addEventListener('change', async e => {
   try {
     const pcm = await audioFromFile(f, p => { bar.style.width = Math.round(p * 100) + '%'; });
     bar.style.width = '100%';
-    msg.textContent = 'بكتب الكلام…';
+    msg.textContent = 'بسمع كلامك وبكتبه… ده بياخد نص دقيقة، سيب الصفحة مفتوحة.';
     const res = await transcribeAudio(wavBase64(pcm, 16000), { duration: pcm.length / 16000 });
+    const clipSecs = Number(res.seconds) || pcm.length / 16000;
     const lines = (res.segments || []).map(x => x.text).filter(Boolean);
     $('script').value = res.text || lines.join('\n');
     estDur();
@@ -98,7 +99,7 @@ if (vidIn) vidIn.addEventListener('change', async e => {
     renderSpec();
     go('chat');
     $('chat').innerHTML = '';
-    bubble('سمعت الفيديو، طلعت ' + res.segments.length + ' سطر.');
+    bubble('سمعت الفيديو (' + Math.round(clipSecs) + ' ثانية)، طلعت ' + res.segments.length + ' سطر.');
     bubble('دي كلماتك بالظبط. عدّلها من خانة «اكتب» أو قولي هنا تغيّر إيه.');
     chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
     msg.textContent = '';
