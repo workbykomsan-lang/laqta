@@ -141,3 +141,30 @@ export async function synthVoice(text, opts = {}, timeoutMs = 60000){
   if (!pcm || !pcm.length) throw new Error('الصوت اللي رجع مش مفهوم');
   return { pcm, sr, model: data.model || '', used: data.used, cap: data.cap };
 }
+
+/**
+ * يبعت الصوت (WAV base64) للوسيط ويرجّع الكلام مقسّم بزمنه.
+ */
+export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 120000){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const dev = deviceId();
+  const payload = JSON.stringify({ audio: wavB64, mime: 'audio/wav', duration: Number(opts.duration) || 0, hint: opts.hint || 'ar-EG' });
+  let res, data;
+  const post = (url, headers) => fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: payload });
+  try {
+    res = await post(SERVICE + '/api/transcribe', { 'Content-Type': 'application/json', 'x-laqta-device': dev });
+    data = await res.json().catch(() => null);
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('التحليل اتأخر أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية');
+    try {
+      res = await post(SERVICE + '/api/transcribe?d=' + encodeURIComponent(dev), { 'Content-Type': 'application/json' });
+      data = await res.json().catch(() => null);
+    } catch (e2) {
+      throw new Error('مش قادر أوصل لخدمة الكلام: ' + (e2 && e2.message ? e2.message : 'خطأ شبكة'));
+    }
+  } finally { clearTimeout(timer); }
+  if (!res.ok) throw new Error(data && data.error ? data.error : ('HTTP ' + res.status));
+  if (!data || !Array.isArray(data.segments) || !data.segments.length) throw new Error('مسمعتش كلام واضح في الفيديو');
+  return { text: data.text || '', segments: data.segments, model: data.model || '', used: data.used, cap: data.cap };
+}
