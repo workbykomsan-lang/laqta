@@ -1,8 +1,8 @@
 /* render.js — محرّك الرسم. كل إطار دالة حتمية في (المواصفات، الزمن).
    مفيش Math.random ولا Date.now ولا أي حالة خارجية: نفس t = نفس البكسل. */
 
-import { FONTS } from './spec.js';
-import { drawVisual, pickVisual, pickMeaningVisual } from './visuals.js';
+import { FONTS } from './spec.js?v=202612122044';
+import { drawVisual, pickVisual, pickMeaningVisual } from './visuals.js?v=202612122044';
 
 export const W = 1080, H = 1920;
 
