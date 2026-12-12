@@ -20,19 +20,19 @@ export const THEMES = {
     bgKind: 'solid', decor: 'frame', kicker: 'plain', headWeight: 700, col: 'right',
   },
   neon: {
-    id: 'neon', name: 'نيون',
+    id: 'neon', name: 'حركة', design: 'kinetic', footSeq: ['slit', 'off', 'slit'],
     bg: '#07080B', ink: '#F5F5F5', accent: '#C6FF00', accent2: '#FF2D95', panel: '#101216',
     display: 'Changa', text: 'IBM Plex Sans Arabic',
     bgKind: 'dots', decor: 'band', kicker: 'pill', headWeight: 800,
   },
   sea: {
-    id: 'sea', name: 'بحر',
+    id: 'sea', name: 'شبكة', design: 'swiss', footSeq: ['half', 'half', 'off'],
     bg: '#06323B', ink: '#EAF7F6', accent: '#7BE0D3', accent2: '#0E7C86', panel: '#0A4049',
     display: 'Changa', text: 'IBM Plex Sans Arabic',
     bgKind: 'band', decor: 'none', kicker: 'plain', headWeight: 700, col: 'right',
   },
   clay: {
-    id: 'clay', name: 'طين',
+    id: 'clay', name: 'طين', design: 'clay', footSeq: ['card', 'card', 'card'],
     bg: '#2A1712', ink: '#F7E7D3', accent: '#E07A3F', accent2: '#C25B2A', panel: '#351D16',
     display: 'Changa', text: 'IBM Plex Sans Arabic',
     bgKind: 'solid', decor: 'block', kicker: 'pill', headWeight: 800,
