@@ -166,5 +166,5 @@ export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 120000){
   } finally { clearTimeout(timer); }
   if (!res.ok) throw new Error(data && data.error ? data.error : ('HTTP ' + res.status));
   if (!data || !Array.isArray(data.segments) || !data.segments.length) throw new Error('مسمعتش كلام واضح في الفيديو');
-  return { text: data.text || '', segments: data.segments, model: data.model || '', used: data.used, cap: data.cap };
+  return { text: data.text || '', segments: data.segments, seconds: data.seconds, model: data.model || '', used: data.used, cap: data.cap };
 }
