@@ -1,7 +1,7 @@
 /* spec.js — المواصفات: المخطط، المحلّل الحتمي (بدون أي موديل)، وأوامر الشات.
    نفس السكريبت + نفس الخيارات = نفس المواصفات، كل مرة. */
 
-import { pickVisual, pickMeaningVisual, CONCEPTS, BRANDS, UI_SHAPES } from './visuals.js';
+import { pickVisual, pickMeaningVisual, CONCEPTS, BRANDS, UI_SHAPES } from './visuals.js?v=202612122044';
 
 export const VERSION = '1.0';
 
