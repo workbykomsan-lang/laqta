@@ -173,7 +173,13 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       .then(r => { if (r && r.buf) { state.clipAudio = r; SL.set(0.26, 'بسمع كلامك…'); } }).catch(() => {});
     // نعرض الإطار اللي عند بداية المعاينة، مش أول إطار في الملف
     if (loaded && loaded.ok) { state.t = Math.max(state.t, 0.35); seekPreviewTo(state.t); }
-    if (!loaded || !loaded.ok) throw new Error('الفيديو ده مش مقروء في المتصفح. جرّب MP4 (H.264).');
+    if (!loaded || !loaded.ok) {
+      const cc = await detectClipCodec(f);
+      const why = cc ? ('الفيديو ده ' + cc + '، والمتصفح ده مش قادر يقراه.') : 'المتصفح ده مش قادر يقرا الفيديو ده.';
+      const err = new Error(why);
+      err.clipCodec = cc;
+      throw err;
+    }
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
     SL.set(0.27, 'بسمع كلامك…');
     const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; },
@@ -223,11 +229,18 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   } catch (err) {
     state.transcribing = false;
     const why = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
-    const pr = await audioProbeLine(f);
     if (msg) {
       msg.className = 'msg err';
-      msg.textContent = why + (pr.line ? ' — الصوت اللي في الملف: ' + pr.line + '.' : '');
+      msg.textContent = why + ' مش مطلوب منك تحوّله بنفسك — بنجهّز تحويل تلقائي للملفات دي على السيرفر.';
     }
+    // إطار واضح بدل الشاشة السودة
+    if ($('t-all')) $('t-all').textContent = '—';
+    if ($('t-now')) $('t-now').textContent = '—';
+    const box = $('foot-box'); if (box) box.open = true;
+    if ($('footage-info')) $('footage-info').textContent = 'الفيديو مش مقروء في المتصفح: ' + (err && err.clipCodec ? err.clipCodec : 'صيغة غير مدعومة') + '.';
+    state.footageBroken = true;
+    try { SL.set(1, 'المتصفح مش قادر يقرا الفيديو ده'); } catch (e) {}
+    if (state.spec) drawAt(0.4);
   } finally {
     if (prog) prog.hidden = true;
     if (bar) bar.style.width = '0';
@@ -235,6 +248,20 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   }
 });
 
+
+/* بنشوف صيغة الفيديو من رأس الملف نفسه — عشان نقول للعميل الحقيقة مش تخمين */
+async function detectClipCodec(file){
+  try {
+    const head = new Uint8Array(await file.slice(0, 262144).arrayBuffer());
+    const txt = Array.from(head, b => String.fromCharCode(b)).join('');
+    const mov = txt.includes('ftypqt');
+    if (txt.includes('hvc1') || txt.includes('hev1')) return 'بصيغة HEVC (الآيفون)' + (mov ? ' جوه ملف .mov' : '');
+    if (txt.includes('avc1')) return 'بصيغة H.264' + (mov ? ' جوه ملف .mov' : '');
+    if (txt.includes('av01')) return 'بصيغة AV1';
+    if (mov) return 'جوه ملف .mov';
+    return '';
+  } catch (e) { return ''; }
+}
 
 /* بنقرا رأس الملف نفسه عشان نقول للعميل صيغة الصوت بالظبط لما نفشل */
 async function audioProbeLine(file){
@@ -923,7 +950,12 @@ function videoHasFrame(v){
 /* تحميل مقطع كأساس للريل، مع محاولة إصلاح الصيغة لو المتصفح مش قادر يرسمه */
 function loadFootage(f, url, depth){
   return new Promise(resolve => {
+  let settled = false;
+  const finish = (r) => { if (!settled) { settled = true; clearTimeout(guard); resolve(r); } };
+  // لو المتصفح مش قادر يقرا الملف، منسيبش الشاشة سودة للأبد
+  const guard = setTimeout(() => finish({ ok: false, reason: 'timeout' }), 14000);
   const v = document.createElement('video');
+  v.addEventListener('error', () => finish({ ok: false, reason: 'decode', code: v.error && v.error.code }));
   v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true;
   v.addEventListener('loadedmetadata', async () => {
     state.video = v;
