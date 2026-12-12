@@ -247,6 +247,154 @@ export function splitHeadline(text, emphasis){
   return { head, rest };
 }
 
+/* ───────── تصاميم القوالب ─────────
+   كل قالب مدرسة تصميم مستقلة: تركيب مختلف، معالجة خط مختلفة، مكان مختلف للفيديو،
+   وحركة دخول وخروج مختلفة. مش نفس التخطيط بلون تاني. */
+function dFoot(ctx, spec, t, assets, sc, rect){
+  if (!assets.video || !spec.footage || spec.footage.src !== 'upload') return false;
+  const z = Number(spec.footage.zoom) || 115;
+  drawVideoCover(ctx, assets.video, rect.x, rect.y, rect.w, rect.h, z, rect.r || 0, false, Number(spec.footage.offsetX) || 0, Number(spec.footage.offsetY) || 0);
+  return true;
+}
+function accentBar(ctx, x, y, w, h, color, p){
+  const e = ease('outExpo', clamp(p));
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w * e, h);
+}
+function kickerText(ctx, text, x, y, color, size = 26, align = 'right'){
+  if (!text) return;
+  ctx.save();
+  ctx.direction = 'rtl'; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  setFont(ctx, size, 700, FONTS.text);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+const DESIGNS = {
+  /* ── سينما: الفيديو ياخد الشاشة، والعنوان يبقى ملصق سينمائي ── */
+  poster(ctx, spec, t, assets, sc){
+    const th = spec.theme;
+    const { lt, inP } = sceneAlpha(sc, t, spec.motion);
+    const i = (spec.scenes || []).indexOf(sc);
+    const state = ['full', 'half', 'off'][i % 3];
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    if (state === 'full') {
+      dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: W, h: H, r: 0 });
+      const g = ctx.createLinearGradient(0, H * 0.42, 0, H);
+      g.addColorStop(0, hexA(th.bg, 0)); g.addColorStop(.55, hexA(th.bg, .82)); g.addColorStop(1, hexA(th.bg, .98));
+      ctx.fillStyle = g; ctx.fillRect(0, H * 0.42, W, H * 0.58);
+    } else if (state === 'half') {
+      dFoot(ctx, spec, t, assets, sc, { x: 0, y: H * 0.44, w: W, h: H * 0.56, r: 0 });
+      ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H * 0.44);
+    }
+    // رقم المشهد كبير ومفرّغ في الركن
+    ctx.save();
+    ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    setFont(ctx, 190, 800, FONTS.display);
+    ctx.fillStyle = hexA(th.accent, .18);
+    ctx.fillText(String(i + 1).padStart(2, '0'), 64, 64);
+    ctx.restore();
+    const boxY = state === 'full' ? H * 0.56 : 150;
+    const box = { x: 72, y: boxY, w: W - 144, h: state === 'full' ? 640 : 560 };
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 150, minSize: 64, weight: 800, family: FONTS.display, lineH: 1.06 });
+    const cy = box.y + box.h / 2;
+    ctx.save(); ctx.globalAlpha = 1;
+    drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    ctx.restore();
+    // شريط الأكسنت بيتكشف من اليمين
+    accentBar(ctx, W - 72 - 240, cy + f1.lines.length * f1.size * 0.62 + 40, 240, 10, th.accent, (lt - .15) / .5);
+    if (cut.rest) {
+      const rw = cut.rest.trim().split(/\s+/);
+      if (rw.length <= 8) {
+        const f2 = fit(ctx, cut.rest, [], { w: box.w * .8, h: 64 }, { maxSize: 38, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.3 });
+        if (f2.lines.length === 1) drawLines(ctx, f2, W / 2, cy + f1.lines.length * f1.size * 0.62 + 96, hexA(th.ink, .8), th.accent);
+      }
+    }
+  },
+
+  /* ── مجلة: ورقي، عمود يمين، خط ماركر تحت الكلمات المهمة، والفيديو كارت مايل ── */
+  editorial(ctx, spec, t, assets, sc){
+    const th = spec.theme;
+    const { lt, inP } = sceneAlpha(sc, t, spec.motion);
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = hexA(th.ink, .14);
+    ctx.fillRect(96, 120, W - 192, 2);
+    ctx.fillRect(96, H - 150, W - 192, 2);
+    kickerText(ctx, sc.kicker || 'ملف', 96, 92, th.accent, 26, 'left');
+    const i = (spec.scenes || []).indexOf(sc);
+    ctx.save(); ctx.direction = 'ltr'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    setFont(ctx, 28, 600, FONTS.text); ctx.fillStyle = hexA(th.ink, .55);
+    ctx.fillText(String(i + 1) + ' / ' + (spec.scenes || []).length, W - 96, H - 108);
+    ctx.restore();
+    const colW = W * 0.60;
+    const box = { x: W - 96 - colW, y: 300, w: colW, h: 900 };
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 104, minSize: 46, weight: 700, family: FONTS.display, lineH: 1.22 });
+    const lh = f1.size * f1.lineH;
+    const total = f1.lines.length * lh;
+    const startY = box.y + 60;
+    // كل سطر بيطلع من تحت بترتيب
+    f1.lines.forEach((line, li) => {
+      const p = ease('outExpo', clamp((lt - li * 0.07) / 0.45));
+      ctx.save();
+      ctx.globalAlpha = clamp(p * 1.2);
+      ctx.translate(0, (1 - p) * 26);
+      const fake = { ...f1, lines: [line] };
+      drawLines(ctx, fake, box.x + box.w / 2, startY + li * lh, th.ink, th.accent);
+      ctx.restore();
+    });
+    accentBar(ctx, W - 96 - 160, startY + total + 24, 160, 8, th.accent, (lt - .2) / .5);
+    // كارت الفيديو مايل شوية وبييجي من الشمال
+    const vp = ease('outBack', clamp(lt / 0.55));
+    const cardW = 420, cardH = 560;
+    ctx.save();
+    ctx.globalAlpha = clamp(lt / 0.3);
+    ctx.translate(150 - (1 - vp) * 260, 1120);
+    ctx.rotate((-3.2 + (1 - vp) * -4) * Math.PI / 180);
+    ctx.fillStyle = hexA(th.ink, .08);
+    roundRect(ctx, 12, 14, cardW, cardH, 18); ctx.fill();
+    dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: cardW, h: cardH, r: 18 });
+    ctx.strokeStyle = hexA(th.ink, .25); ctx.lineWidth = 3;
+    roundRect(ctx, 0, 0, cardW, cardH, 18); ctx.stroke();
+    ctx.restore();
+  },
+
+  /* ── شريط: عنوان بيمشي أفقي، والفيديو فوقه دوتون ── */
+  ticker(ctx, spec, t, assets, sc){
+    const th = spec.theme;
+    const { lt } = sceneAlpha(sc, t, spec.motion);
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: W, h: H * 0.58, r: 0 });
+    ctx.fillStyle = hexA(th.accent2 || th.accent, .28); ctx.fillRect(0, 0, W, H * 0.58);
+    ctx.fillStyle = th.bg; ctx.fillRect(0, H * 0.58, W, H * 0.42);
+    const cut = splitHeadline(sc.text, sc.emphasis);
+    const words = (cut.head || sc.text).split(/\s+/);
+    const stripH = 190;
+    const y = H * 0.58 - stripH / 2;
+    ctx.save();
+    ctx.fillStyle = th.accent; ctx.fillRect(0, y, W, stripH);
+    ctx.beginPath(); ctx.rect(0, y, W, stripH); ctx.clip();
+    setFont(ctx, 104, 800, FONTS.display);
+    ctx.direction = 'rtl'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+    const text = words.join(' • ') + ' • ';
+    const tw = ctx.measureText(text).width;
+    const speed = 240;                                   // بكسل في الثانية
+    const shift = (t * speed) % tw;
+    ctx.fillStyle = th.bg;
+    for (let k = 0; k < 3; k++) ctx.fillText(text, W + tw * k - shift, y + stripH / 2);
+    ctx.restore();
+    const box = { x: 96, y: H * 0.66, w: W - 192, h: 520 };
+    const f2 = fit(ctx, cut.rest || sc.text, [], box, { maxSize: 56, minSize: 30, weight: 600, family: FONTS.text, lineH: 1.45 });
+    const p2 = ease('outExpo', clamp((lt - .12) / .5));
+    ctx.save(); ctx.globalAlpha = clamp(p2 * 1.1);
+    drawLines(ctx, f2, W / 2, box.y + 120, hexA(th.ink, .86), th.accent);
+    ctx.restore();
+    accentBar(ctx, W / 2 - 70, box.y + 40, 140, 8, th.accent, (lt - .2) / .5);
+  },
+};
+
 /* ───────── مشهد ───────── */
 function sceneAlpha(sc, t, mo){
   const lt = t - sc.t0, dur = sc.t1 - sc.t0;
@@ -501,11 +649,15 @@ export function drawFrame(ctx, spec, t, assets = {}){
     return;
   }
   const scene = scenes.find(s => t >= s.t0 && t < s.t1) || scenes[scenes.length - 1];
-  const kind = th.bgKind || (scene ? scene.bg : 'solid');
-  bg(ctx, kind, th, t);
-  drawDecor(ctx, th, t);
-
-  if (scene) drawScene(ctx, scene, spec, t, assets);
+  const design = DESIGNS[th.design];
+  if (design && scene) {
+    design(ctx, spec, t, assets, scene);
+  } else {
+    const kind = th.bgKind || (scene ? scene.bg : 'solid');
+    bg(ctx, kind, th, t);
+    drawDecor(ctx, th, t);
+    if (scene) drawScene(ctx, scene, spec, t, assets);
+  }
 
   // شريط تقدم رفيع
   const prog = clamp(t / Math.max(.001, spec.meta.duration));
@@ -527,4 +679,4 @@ export async function ensureFonts(){
   }
   await Promise.all(loads);
   try { await document.fonts.ready; } catch (e) {}
-}
+  }
