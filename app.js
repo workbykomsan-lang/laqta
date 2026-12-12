@@ -256,7 +256,7 @@ async function makeVoice(quiet = false){
     state.voice = buildTrack(state.spec, segs, res.sr);
     state.voiceStale = false;
     renderSpec();
-    drawAt(0);
+    drawAt(Math.min(state.t, Math.max(0.35, state.spec.meta.duration - 0.05)));
     if (msg) msg.textContent = 'الصوت جاهز (' + state.spec.meta.duration.toFixed(1) + ' ثانية).';
     if ($('voice-on')) $('voice-on').checked = true;
     if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل بالصوت.';
@@ -291,7 +291,7 @@ function dropVoice(){
   if (state.specBase) { state.spec = state.specBase; renderSpec(); }
   if ($('voice-msg')) $('voice-msg').textContent = 'الصوت مقفول.';
   noteVoice();
-  drawAt(0);
+  drawAt(Math.min(state.t, Math.max(0.35, (state.spec ? state.spec.meta.duration : 1) - 0.05)));
 }
 
 function chips(list){
