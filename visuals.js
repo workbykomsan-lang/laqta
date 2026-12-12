@@ -4,11 +4,11 @@
 import { ICON_PATHS } from './icons-data.js';
 
 export const BRANDS = {
-  openai:    { label: 'ChatGPT', color: '#10A37F', aliases: /شات ?جي ?بي ?تي|جي ?بي ?تي|chatgpt|openai|شات ?جى ?بى ?تى/i },
-  anthropic: { label: 'Claude',  color: '#D97757', aliases: /كلود|claude|انثروبيك|anthropic/i },
-  googlegemini:{ label: 'Gemini', color: '#4285F4', aliases: /جيميناي|gemini|بارد/i },
+  openai:    { label: 'ChatGPT', color: '#10A37F', aliases: /شات ?جي ?بي ?تي|شات ?جيبيتي|شات جي بي تي|جي ?بي ?تي|جى ?بى ?تى|جيبيتي|chat ?gpt|chatgpt|open ?ai|اوبن ?ايه ?اي/i },
+  anthropic: { label: 'Claude',  color: '#D97757', aliases: /كلود|كلاود|claude|انثروبيك|انتروبيك|anthropic/i },
+  googlegemini:{ label: 'Gemini', color: '#4285F4', aliases: /جيميناي|جيميني|جيمناي|gemini|بارد/i },
   google:    { label: 'Google',  color: '#4285F4', aliases: /جوجل|google/i },
-  whatsapp:  { label: 'WhatsApp', color: '#25D366', aliases: /واتس|واتساب|whatsapp/i },
+  whatsapp:  { label: 'WhatsApp', color: '#25D366', aliases: /واتس ?اب|واتساب|واتس|وتساب|whats ?app|whatsapp/i },
   instagram: { label: 'Instagram', color: '#E4405F', aliases: /انستجرام|انستقرام|instagram|انستا/i },
   youtube:   { label: 'YouTube', color: '#FF0000', aliases: /يوتيوب|youtube/i },
   tiktok:    { label: 'TikTok',  color: '#000000', aliases: /تيك ?توك|tiktok/i },
@@ -36,9 +36,22 @@ export const UI_SHAPES = {
   table:     { label: 'جدول',     aliases: /جدول|قايمة|قائمة|صفوف|table|list/i },
 };
 
+/* تطبيع العربي: توحيد الهمزات والياء والتاء، وشيل التشكيل والتطويل، وتوحيد المسافات */
+export function normAr(s){
+  return String(s || '')
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+    .replace(/\u0640/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /* يختار شكل المشهد من نصه: ماركة الأول، وبعدها واجهة، وإلا مفيش */
 export function pickVisual(text){
-  const t = String(text || '');
+  const t = normAr(text);
   for (const [id, b] of Object.entries(BRANDS)) if (b.aliases.test(t)) return { kind: 'brand', id, label: b.label };
   for (const [id, u] of Object.entries(UI_SHAPES)) if (u.aliases.test(t)) return { kind: 'ui', id, label: u.label };
   return null;
