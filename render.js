@@ -166,10 +166,22 @@ function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle, offX, offY
 }
 
 
-/* العنوان على الشاشة: 3-5 كلمات بس. الباقي تفاصيل صغيرة، والجملة كاملة في الصوت. */
-function splitHeadline(text, emphasis){
+/* العنوان على الشاشة: 3-6 كلمات، ولازم ينتهي بكلمة تكمّل المعنى
+   (مش حرف جر أو عطف زي «على» أو «و» اللي محتاج اللي بعده). */
+const DANGLING = /^(على|علي|في|فى|من|إلى|الى|عن|مع|بعد|قبل|بين|عند|لدى|حتى|منذ|خلال|نحو|ضد|بدون|حسب|أو|او|و|ثم|لكن|أن|ان|إن|اللي|الذي|التي|كما|أي|اي|كل|بعض|غير|سوى|عبر|حول|خارج|داخل|أمام|امام|وراء|تحت|فوق|عشان|علشان|زي|زى|إلا|الا|قد|لقد|هل|يا)$/;
+
+function isDangling(w){
+  const c = String(w || '').replace(/[^\u0600-\u06FF\w]/g, '');
+  if (!c) return true;
+  if (DANGLING.test(c)) return true;
+  // «وكان»، «وبعد»... حرف عطف في أول الكلمة برضه معلّق
+  if (/^و/.test(c) && c.length > 2 && DANGLING.test(c.slice(1))) return true;
+  return false;
+}
+
+export function splitHeadline(text, emphasis){
   const ws = String(text).trim().split(/\s+/).filter(Boolean);
-  if (ws.length <= 5) return { head: ws.join(' '), rest: '' };
+  if (ws.length <= 4) return { head: ws.join(' '), rest: '' };
   let idx = -1;
   const em = (emphasis || []).map(e => String(e).replace(/[^\u0600-\u06FF\w]/g, ''));
   if (em.length) {
@@ -177,15 +189,30 @@ function splitHeadline(text, emphasis){
   }
   let start = idx > 2 ? idx - 2 : 0;
   let n = Math.min(5, Math.max(3, ws.length - start));
-  // متقطعش بعد حرف عطف: "واضغط" لوحدها مش عنوان
-  const tail = ws[start + n - 1] || '';
-  if (/^و/.test(tail) && ws[start + n]) n = Math.min(6, n + 1);
+
+  // نمدّ العنوان لحد ما ينتهي بكلمة تكمّل المعنى
+  const fits = (k) => {
+    const w = String(ws[start + k - 1] || '').replace(/[^\u0600-\u06FF\w]/g, '');
+    if (isDangling(w)) return false;
+    // كلمة بتبدأ بـ«و» غالبًا محتاجة اللي بعدها («واضغط نشر»)
+    if (/^و/.test(w) && start + k < ws.length && w.length <= 7) return false;
+    return true;
+  };
+  let guard = 0;
+  while (!fits(n) && start + n < ws.length && n < 8 && guard++ < 10) n++;
+  while (!fits(n) && n > 2 && guard++ < 20) n--;
+  if (!fits(n)) {
+    // مفيش نافذة كويسة من النص ده: نبدأ من أول الجملة
+    start = 0; n = Math.min(5, ws.length);
+    guard = 0;
+    while (!fits(n) && n < Math.min(8, ws.length) && guard++ < 10) n++;
+    while (!fits(n) && n > 2 && guard++ < 20) n--;
+  }
+
   const head = ws.slice(start, start + n).join(' ');
-  // التفاصيل = اللي بعد العنوان لو موجود، وإلا اللي قبله (عشان الجملة تفضل مقروءة)
   const after = ws.slice(start + n).join(' ');
   const before = ws.slice(0, start).join(' ');
   const count = (x) => x.split(/\s+/).filter(Boolean).length;
-  // سطر التفاصيل لازم يكون جملة مفهومة (كلمتين على الأقل)، وإلا منعرضهوش خالص
   const rest = count(after) >= 2 ? after : (count(before) >= 2 ? before : '');
   return { head, rest };
 }
