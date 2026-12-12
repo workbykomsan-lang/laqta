@@ -4,7 +4,7 @@
    مسارين للإطارات: بدون فيديو = إطار-بإطار حتمي؛ مع فيديو المستخدم = تسجيل بالزمن الحقيقي. */
 
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.mjs';
-import { drawFrame, W, H } from './render.js';
+import { drawFrame, W, H } from './render.js?v=202612122044';
 
 const CODECS = [
   'avc1.640028', // High 4.0
