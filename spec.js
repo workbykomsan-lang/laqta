@@ -1,7 +1,7 @@
 /* spec.js — المواصفات: المخطط، المحلّل الحتمي (بدون أي موديل)، وأوامر الشات.
    نفس السكريبت + نفس الخيارات = نفس المواصفات، كل مرة. */
 
-import { pickVisual, pickMeaningVisual } from './visuals.js';
+import { pickVisual, pickMeaningVisual, CONCEPTS, BRANDS, UI_SHAPES } from './visuals.js';
 
 export const VERSION = '1.0';
 
@@ -169,6 +169,25 @@ export function parseScript(text, opts = {}){
 
 
 /* بناء المواصفات من كلام مسموع: حدود المشاهد من زمن الكلام نفسه */
+/* بنقبل الشكل من الموديل كاسم ('money') أو كائن {kind,id}، وبنتأكد إنه موجود */
+export function normVisual(v){
+  if (!v) return undefined;
+  if (typeof v === 'string') {
+    const id = v.trim();
+    if (CONCEPTS[id]) return { kind: 'concept', id, label: CONCEPTS[id].label };
+    if (BRANDS[id]) return { kind: 'brand', id, label: BRANDS[id].label };
+    if (UI_SHAPES[id]) return { kind: 'ui', id, label: UI_SHAPES[id].label };
+    return undefined;
+  }
+  if (typeof v === 'object' && v.id) {
+    if (v.kind === 'concept' && CONCEPTS[v.id]) return { kind: 'concept', id: v.id, label: CONCEPTS[v.id].label };
+    if (v.kind === 'brand' && BRANDS[v.id]) return { kind: 'brand', id: v.id, label: BRANDS[v.id].label };
+    if (v.kind === 'ui' && UI_SHAPES[v.id]) return { kind: 'ui', id: v.id, label: UI_SHAPES[v.id].label };
+    return normVisual(String(v.id));
+  }
+  return undefined;
+}
+
 export function specFromSegments(segs, opts = {}){
   const mood = MOODS[opts.mood] ? opts.mood : 'bold';
   const m = MOODS[mood];
