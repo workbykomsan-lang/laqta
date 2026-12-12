@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
 <meta name="theme-color" content="#02462E">
 <title>لقطة — من السكريبت للريل</title>
 <meta name="description" content="اكتب سكريبتك، حوّله لمواصفات موشن جرافيك، وصدّر ريل 1080×1920 من المتصفح. مجاني وبلا سيرفر.">
@@ -41,6 +41,26 @@
 <section class="panel is-on" id="panel-script">
   <h1>اكتب السكريبت اللي بيتكلم عنه الفيديو</h1>
   <p class="lead">سطر أو سطرين لكل فكرة. البرنامج يقطّعه لمشاهد، يحسب ثانية كل مشهد، ويطلع لك مواصفات كاملة تقدر تعدّلها.</p>
+
+  <details class="card settings" id="settings">
+    <summary>توكن الوصول — للتحليل بالذكاء الاصطناعي (اختياري)</summary>
+    <p class="hint">التحليل بالـ AI بيشتغل على مفتاح صاحب الموقع على السيرفر، مش في الصفحة. انت محتاج توكن الوصول بتاعك بس. من غير توكن، الموقع بيشتغل بالمحلّل الثابت (قواعد) على طول.</p>
+    <label class="field"><span>توكن الوصول</span>
+      <input id="token" type="password" placeholder="lq_..." autocomplete="off" spellcheck="false">
+    </label>
+    <p class="hint">التوكن بيتحفظ في متصفحك بس (localStorage على الجهاز ده). كل طلب بيعدّي على عدّاد عند صاحب الموقع، وله حد يومي.</p>
+    <div class="row">
+      <button class="btn primary" id="save-key">احفظ</button>
+      <button class="btn ghost" id="clear-key">امسح</button>
+      <span class="msg" id="key-msg"></span>
+    </div>
+    <details class="adv">
+      <summary>متقدم — عنوان الخدمة</summary>
+      <label class="field"><span>Worker URL</span>
+        <input id="endpoint" placeholder="https://laqta-proxy.<account>.workers.dev" autocomplete="off" spellcheck="false">
+      </label>
+    </details>
+  </details>
 
   <label class="field">
     <span>السكريبت</span>
@@ -91,6 +111,7 @@
 
   <div class="row">
     <button class="btn ghost" id="chat-to-spec">شوف المواصفات →</button>
+    <button class="btn ghost" id="model-again">أعد التحليل بالـ AI</button>
   </div>
 </section>
 
