@@ -115,19 +115,28 @@ if (vidIn) vidIn.addEventListener('change', async e => {
 
   // لو الخطوة علّقت، منسيبش الشاشة ساكتة
   let stage = 'الفيديو';
-  const watch = setTimeout(() => {
-    if (stage) vidSay('خد وقت أكتر من المتوقع في ' + stage + '. لو الفيديو طويل أو صيغته غريبة، جرّب مقطع أقصر أو MP4.', 'err');
-  }, 30000);
+  let watch = setTimeout(() => {
+    vidSay('الملف واخد وقت أطول من المتوقع. لو الفيديو كبير أو صيغته غريبة، جرّب مقطع أقصر أو MP4.', 'err');
+  }, 210000);
 
   try {
     stage = 'قراية الصوت';
     vidSay('بقرا الصوت من الفيديو…');
-    const pcm = await audioFromFile(f, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
+    const pcm = await audioFromFile(f,
+      (p, kind, secs) => {
+        if (kind === 'load') { vidSay('بيحمّل الفيديو… (' + secs + ' ثانية)'); return; }
+        if (bar) bar.style.width = Math.round(p * 100) + '%';
+        if (kind === 'listen' && secs) vidSay('بسمع الفيديو (حوالي ' + Math.round(secs) + ' ثانية)… سيب الصفحة مفتوحة.');
+      },
+      (what, secs) => {
+        if (what === 'load') vidSay('بيحمّل الفيديو…');
+        if (what === 'listen') vidSay('بسمع الفيديو (حوالي ' + Math.round(secs) + ' ثانية)… سيب الصفحة مفتوحة.');
+      });
     if (!pcm || !pcm.length) throw new Error('مفيش صوت في الفيديو ده. صوّر مقطع فيه كلام.');
 
     stage = 'تحويل الكلام';
     if (bar) bar.style.width = '100%';
-    vidSay('بسمع كلامك وبكتبه… ده بياخد نص دقيقة، سيب الصفحة مفتوحة.');
+    vidSay('سمعت الفيديو، بكتب الكلام دلوقتي… ده بياخد نص دقيقة، سيب الصفحة مفتوحة.');
     const res = await transcribeAudio(wavBase64(pcm, 16000), { duration: pcm.length / 16000 });
     const clipSecs = Number(res.seconds) || pcm.length / 16000;
     const lines = (res.segments || []).map(x => x.text).filter(Boolean);
