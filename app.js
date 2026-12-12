@@ -30,7 +30,7 @@ function go(step){
   if (step === 'render') { ensureFonts().then(() => drawAt(state.t)); }
 }
 document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
-  if (!state.spec && b.dataset.step !== 'script') return toastChat('اكتب السكريبت الأول');
+  if (!state.spec && b.dataset.step !== 'script') { $('script-msg').textContent = 'اكتب كلامك الأول، وبعدها تقدر تعدّل وتنزّل.'; $('script').focus(); return; }
   go(b.dataset.step);
 }));
 
@@ -42,8 +42,9 @@ function estDur(){
 }
 $('script').addEventListener('input', estDur);
 document.querySelectorAll('#mood-chips .chip').forEach(c => c.addEventListener('click', () => {
-  document.querySelectorAll('#mood-chips .chip').forEach(x => x.classList.remove('is-on'));
+  document.querySelectorAll('#mood-chips .chip').forEach(x => { x.classList.remove('is-on'); x.setAttribute('aria-pressed', 'false'); });
   c.classList.add('is-on');
+  c.setAttribute('aria-pressed', 'true');
   state.mood = c.dataset.mood;
 }));
 
@@ -59,7 +60,12 @@ $('demo').addEventListener('click', () => {
 
 $('to-chat').addEventListener('click', async () => {
   const text = $('script').value.trim();
-  if (words(text).length < 3) return toastChat('اكتب سطرين على الأقل عشان أقدر أشتغل');
+  if (words(text).length < 3) {
+    $('script-msg').textContent = 'اكتب سطرين على الأقل عشان أقدر أعملك ريل.';
+    $('script').focus();
+    return;
+  }
+  $('script-msg').textContent = '';
   go('chat');
   await analyze(text);
 });
@@ -79,7 +85,7 @@ async function analyze(text, opts = {}){
       renderSpec();
       bubble('قسّمت كلامك ' + res.spec.scenes.length + ' مشاهد، والريل حوالي ' + Math.round(res.spec.meta.duration) + ' ثانية.' + (res.cap ? ' (استخدمت ' + res.used + ' من ' + res.cap + ' النهارده)' : ''));
       bubble('تحب أغيّر إيه؟');
-      chips(['جريء', 'نظيف', 'حماسي', 'خلي اللون برتقالي', 'شوف المواصفات']);
+      chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
       return;
     } catch (e) {
       b.remove();
@@ -128,7 +134,7 @@ function startChat(text, clear = true){
   const s = summarize(state.spec);
   bubble(`قسّمت كلامك ${s.scenes} مشاهد، والريل حوالي ${Math.round(s.duration)} ثانية.`);
   bubble('جهزت أول نسخة. تحب أغيّر إيه؟');
-  chips(['جريء', 'نظيف', 'حماسي', 'خلي اللون برتقالي', 'المدة 20 ثانية', 'خلفية سودة']);
+  chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي', 'المدة 20 ثانية', 'خلفية سودة']);
   state.asked.mood = true;
 }
 
@@ -143,7 +149,7 @@ function send(text){
       state.spec = parseScript(text, { pace: state.pace, mood: state.mood });
       renderSpec();
       bubble(`تمام، بنيت من جديد: ${state.spec.scenes.length} مشاهد، ${Math.round(state.spec.meta.duration)} ثانية.`);
-      chips(['جريء', 'نظيف', 'خلي اللون برتقالي', 'شوف المواصفات']);
+      chips(['جريء', 'هادي', 'خلي اللون برتقالي', 'المدة 20 ثانية']);
     } catch (e) { bubble('مش قادر أبني من الكلام ده: ' + e.message); }
     return;
   }
@@ -329,7 +335,7 @@ $('test-key').addEventListener('click', async () => {
   }
 });
 $('model-again').addEventListener('click', () => {
-  if (!state.spec) return toastChat('اكتب السكريبت الأول');
+  if (!state.spec) return go('script');
   const text = $('script').value.trim();
   if (!hasToken()) {
     bubble('مفيش كود دخول محفوظ. افتح «عندك كود دخول؟» في أول صفحة.');
