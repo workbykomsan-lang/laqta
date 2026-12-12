@@ -138,13 +138,18 @@ export async function encodeTrack(f32, sr = 24000){
       return !!(r && r.supported);
     } catch (e) { return false; }
   };
-  let codec = 'mp4a.40.2', rate = sr, muxCodec = 'aac';
-  let ok = await tryCfg(codec, rate, 1);
-  if (!ok){
-    codec = 'opus'; rate = 48000; muxCodec = 'opus';
-    ok = await tryCfg(codec, rate, 1);
+  // AAC الأول (بيشتغل في كل المشغلات على الموبايل)، وأي معدل تشغيل يدعمه المتصفح
+  const cands = [];
+  for (const r of [48000, sr, 44100, 24000]) {
+    if (cands.some(c => c.rate === r)) continue;
+    cands.push({ codec: 'mp4a.40.2', rate: r, mux: 'aac' });
   }
-  if (!ok) return null;
+  cands.push({ codec: 'opus', rate: 48000, mux: 'opus' });
+  let codec = null, rate = null, muxCodec = null;
+  for (const c of cands) {
+    if (await tryCfg(c.codec, c.rate, 1)) { codec = c.codec; rate = c.rate; muxCodec = c.mux; break; }
+  }
+  if (!codec) return null;
 
   let pcm = f32;
   if (rate !== sr){
