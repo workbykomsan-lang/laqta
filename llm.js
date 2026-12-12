@@ -2,8 +2,8 @@
    الصفحة مش شايفا أي مفتاح: بتبعت معرّف جهاز عشوائي بس، والوسيط هو اللي بيكلم الموديل.
    العميل مش بيكتب ولا بيشوف أي حاجة تقنية. */
 
-import { normalize, VERSION, normVisual } from './spec.js';
-import { pcmToFloat, wavToFloat } from './voice.js';
+import { normalize, VERSION, normVisual } from './spec.js?v=202612122044';
+import { pcmToFloat, wavToFloat } from './voice.js?v=202612122044';
 
 /* عنوان الخدمة في ثابت واحد هنا، ومش بيتعرض في أي مكان في الصفحة.
    ملاحظة صريحة: أي موقع ساكن لازم يكون فيه العنوان ده عشان يقدر يكلّم الخدمة،
