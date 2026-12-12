@@ -218,20 +218,29 @@ function geminiKeys(env){
  return [env.GEMINI_KEY, env.GEMINI_KEY_2].map(k => String(k || '').trim()).filter(Boolean);
 }
 
-function quotaish(status, data){
- if (status === 429 || status === 401 || status === 403) return true;
+// المفتاح بيتعلّم عليه لليوم بس لو الرفض سببه حصة أو صلاحية، ومش لو الموديل مشغول مؤقتًا.
+function keyDead(status, data){
  const msg = String((data && data.error && (data.error.message || data.error.status)) || '').toLowerCase();
- return /quota|resource_exhausted|rate limit|exceeded|api key|api_key_invalid|permission/.test(msg);
+ if (status === 401 || status === 403) return true;
+ if (/api_key_invalid|api key not valid|permission_denied|service_disabled/.test(msg)) return true;
+ if (status === 429) {
+ if (/high demand|overloaded|temporar|try again later|unavailable/.test(msg)) return false;
+ return /quota|exceeded|resource_exhausted|billing|daily|per day|limit/.test(msg);
+ }
+ return false;
 }
 
-// يجرّب مفاتيح Gemini بالترتيب: لو مفتاح رجّع حصة أو صلاحية، يتعلّم عليه لليوم وينتقل للتاني.
-async function callModel(env, day, makeReq){
+// يجرّب مفاتيح Gemini بالترتيب: لو مفتاح رجّع حصة أو صلاحية لموديل معيّن، يتعلّم عليه
+// لليوم لنفس الموديل بس، وينتقل للتاني. الموديل المشغول مؤقتًا بيجرّب المفتاح التاني من غير تعليم.
+async function callModel(env, day, tag, makeReq){
  const keys = geminiKeys(env);
  if (!keys.length) return { status: 0, data: null, noKey: true };
+ const scope = String(tag || 'any').slice(0, 48);
  let last = { status: 0, data: null };
+ let skipped = 0;
  for (let i = 0; i < keys.length; i++) {
- const flag = 'q:' + (i + 1) + ':' + day;
- if (env.USAGE && (await env.USAGE.get(flag))) continue;
+ const flag = 'q:' + (i + 1) + ':' + scope + ':' + day;
+ if (env.USAGE && (await env.USAGE.get(flag))) { skipped++; continue; }
  let r = null, d = null;
  try {
  r = await makeReq(keys[i]);
@@ -242,12 +251,14 @@ async function callModel(env, day, makeReq){
  }
  if (r.status === 200) return { status: 200, data: d, slot: i + 1 };
  last = { status: r.status, data: d, slot: i + 1 };
- if (quotaish(r.status, d)) {
+ if (keyDead(r.status, d)) {
  if (env.USAGE) await env.USAGE.put(flag, '1', { expirationTtl: 60 * 60 * 48 });
  continue;
  }
  }
- return { status: last.status || 429, data: last.data, allKeysOut: true };
+ const out = { status: last.status || 429, data: last.data };
+ if (skipped && !last.status) out.allKeysOut = true;
+ return out;
 }
 
 export default {
@@ -287,8 +298,13 @@ export default {
  const keyState = [];
  {
  const ks = geminiKeys(env);
+ const ms = [env.MODEL || DEFAULT_MODEL, env.TTS_MODEL || DEFAULT_TTS_MODEL, env.TRANSCRIBE_MODEL || DEFAULT_TRANSCRIBE_MODEL];
  for (let i = 0; i < ks.length; i++) {
- keyState.push({ slot: i + 1, exhausted_today: !!(env.USAGE && (await env.USAGE.get('q:' + (i + 1) + ':' + day))) });
+ const out = [];
+ for (const m of ms) {
+ if (env.USAGE && (await env.USAGE.get('q:' + (i + 1) + ':' + String(m).slice(0, 48) + ':' + day))) out.push(m);
+ }
+ keyState.push({ slot: i + 1, out_today_for: out });
  }
  }
  return new Response(JSON.stringify({
@@ -339,7 +355,7 @@ export default {
  // ١) Interactions API (موديلات TTS الجديدة)
  let audio = null, lastErr = '';
  {
-  const call = await callModel(env, day, (key) => fetch(apiBase.replace('/models/', '/interactions'), {
+  const call = await callModel(env, day, ttsModel, (key) => fetch(apiBase.replace('/models/', '/interactions'), {
    method: 'POST',
    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
    body: JSON.stringify({
@@ -355,7 +371,7 @@ export default {
 
  // ٢) خطة بديلة: generateContent بموديل TTS أقدم
  if (!audio) {
-  const call2 = await callModel(env, day, (key) => fetch(apiBase + encodeURIComponent('gemini-2.5-flash-preview-tts') + ':generateContent', {
+  const call2 = await callModel(env, day, 'gemini-2.5-flash-preview-tts', (key) => fetch(apiBase + encodeURIComponent('gemini-2.5-flash-preview-tts') + ':generateContent', {
    method: 'POST',
    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
    body: JSON.stringify({
@@ -424,7 +440,7 @@ export default {
  if (rms >= 0 && rms < 60) {
  return new Response(JSON.stringify({ error: 'مفيش كلام مسموع في التسجيل. سجّل تاني بصوت أوضح.' }), { status: 502, headers: H });
  }
- const call = await callModel(env, day, (key) => fetch(
+ const call = await callModel(env, day, tModel, (key) => fetch(
  'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(tModel) + ':generateContent',
  {
  method: 'POST',
@@ -508,7 +524,7 @@ export default {
 
  const prompt = buildPrompt(script, body.mood, body.pace);
 
- const call = await callModel(env, day, (key) => fetch(
+ const call = await callModel(env, day, model, (key) => fetch(
  'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
  {
  method: 'POST',
