@@ -1,8 +1,8 @@
 /* render.js — محرّك الرسم. كل إطار دالة حتمية في (المواصفات، الزمن).
    مفيش Math.random ولا Date.now ولا أي حالة خارجية: نفس t = نفس البكسل. */
 
-import { FONTS } from './spec.js?v=202612122044';
-import { drawVisual, pickVisual, pickMeaningVisual } from './visuals.js?v=202612122044';
+import { FONTS } from './spec.js?v=202612122500';
+import { drawVisual, pickVisual, pickMeaningVisual } from './visuals.js?v=202612122500';
 
 export const W = 1080, H = 1920;
 
@@ -151,7 +151,11 @@ function roundRect(ctx, x, y, w, h, r){
   ctx.closePath();
 }
 
+let _lastFrame = null;
 function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle, offX, offY){
+  // لو مفيش إطار جاهز نرسمش صندوق فاضي — الصندوق الفاضي بيبان كأن الريل بايظ
+  if (!video || !video.videoWidth || !video.videoHeight) return;
+  const ready = video.readyState >= 2;
   const vw = video.videoWidth || 1080, vh = video.videoHeight || 1920;
   const s = Math.max(w / vw, h / vh) * (zoom / 100);
   const dw = vw * s, dh = vh * s;
@@ -162,8 +166,21 @@ function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle, offX, offY
     roundRect(ctx, x, y, w, h, radius); ctx.clip();
   }
   const ox = (Number(offX) || 0) * w, oy = (Number(offY) || 0) * h;
-  try { ctx.drawImage(video, x + (w - dw) / 2 + ox, y + (h - dh) / 2 + oy, dw, dh); }
-  catch (e) { ctx.fillStyle = '#0A0F0C'; ctx.fillRect(x, y, w, h); }
+  const dx = x + (w - dw) / 2 + ox, dy = y + (h - dh) / 2 + oy;
+  try {
+    // أثناء القفز بين الفريمات، العنصر بيفضل عنده آخر فريم مرسوم — بنرسمه بدل ما نسيب المكان فاضي
+    ctx.drawImage(video, dx, dy, dw, dh);
+    if (video.paused && video.videoWidth) {
+      // نحتفظ بآخر فريم سليم عشان أي لحظة القفز متبقاش صندوق فاضي
+      if (!_lastFrame || _lastFrame.width !== video.videoWidth) {
+        _lastFrame = document.createElement('canvas');
+        _lastFrame.width = video.videoWidth; _lastFrame.height = video.videoHeight;
+      }
+      try { _lastFrame.getContext('2d').drawImage(video, 0, 0); } catch (e3) {}
+    }
+  } catch (e) {
+    if (_lastFrame) { try { ctx.drawImage(_lastFrame, dx, dy, dw, dh); } catch (e2) {} }
+  }
   ctx.restore();
   if (!circle) {
     ctx.save();
@@ -238,23 +255,64 @@ function sceneAlpha(sc, t, mo){
   return { lt, dur, inP, outP: Math.min(inP, outP), a: Math.min(inP, outP) };
 }
 
+/* ───────── حركة إطار الفيديو ─────────
+   الإطار مش صندوق ثابت: لكل قالب تتابع حالات (نص الشاشة، تحت، بره الإطار)،
+   وكل مشهد بياخد حالته من التتابع، والانتقال بينهم بحركة مقاسة مش قفزة. */
+const FOOT_STATES = {
+  full:  { x: 0,    y: 0,    w: W,  h: H,    r: 0,  scrim: .55 },
+  half:  { x: 64,   y: 1150, w: 952, h: 640, r: 48, scrim: 0 },
+  top:   { x: 64,   y: 150,  w: 952, h: 720, r: 48, scrim: 0 },
+  card:  { x: 150,  y: 1180, w: 780, h: 560, r: 64, scrim: 0 },
+  slit:  { x: 300,  y: 0,    w: 480, h: H,    r: 0,  scrim: .25 },
+  off:   { x: 64,   y: H + 80, w: 952, h: 640, r: 48, scrim: 0 },
+};
+const lerp = (a, b, p) => a + (b - a) * p;
+function rectLerp(a, b, p){
+  return { x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), w: lerp(a.w, b.w, p), h: lerp(a.h, b.h, p), r: lerp(a.r, b.r, p), scrim: lerp(a.scrim, b.scrim, p) };
+}
+/* الحالة اللي الإطار واقف عليها في اللحظة دي */
+function footageRectAt(sc, spec, t){
+  const th = spec.theme || {};
+  const seq = (th.footSeq && th.footSeq.length) ? th.footSeq : ['half', 'full', 'off', 'half'];
+  const scenes = spec.scenes || [];
+  const i = Math.max(0, scenes.indexOf(sc));
+  const cur = FOOT_STATES[seq[i % seq.length]] || FOOT_STATES.half;
+  const prev = FOOT_STATES[seq[(i - 1 + seq.length) % seq.length]] || cur;
+  const tr = 0.5;                                  // مدة الانتقال بين الحالتين
+  const p = ease('inOut', clamp((t - sc.t0) / tr));
+  const base = rectLerp(prev, cur, p);
+  // نفس خفيف جوّه الإطار: زوم بطيء على طول المشهد
+  const life = 1 + 0.05 * clamp((t - sc.t0) / Math.max(.2, sc.t1 - sc.t0));
+  const cx = base.x + base.w / 2, cy = base.y + base.h / 2;
+  return { ...base, x: cx - base.w * life / 2, y: cy - base.h * life / 2, w: base.w * life, h: base.h * life, state: seq[i % seq.length] };
+}
+
 function drawScene(ctx, sc, spec, t, assets){
   const th = spec.theme, mo = spec.motion;
   const { lt, inP, a } = sceneAlpha(sc, t, mo);
   if (a <= 0.001) return;
 
   const hasFoot = !!assets.video && spec.footage.src === 'upload' &&
-    (spec.footage.scope === 'all' || sc.type === 'line' || sc.type === 'quote');
-  const layout = hasFoot ? spec.footage.layout : 'none';
+    ((spec.footage.scope || 'all') === 'all' || sc.type === 'line' || sc.type === 'quote');
+  const fr = hasFoot ? footageRectAt(sc, spec, t) : null;
+  const state = fr ? fr.state : 'off';
+  // لما الفيديو ياخد الشاشة كلها بيترسم الأول، والنص فوقه — عشان مفيش تراكب
+  let fullDrawn = false;
+  if (fr && fr.state === 'full') {
+    const z0 = Number(spec.footage.zoom) || 115;
+    drawVideoCover(ctx, assets.video, fr.x, fr.y, fr.w, fr.h, z0, 0, false, Number(spec.footage.offsetX) || 0, Number(spec.footage.offsetY) || 0);
+    ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = hexA('#000000', Math.max(.45, fr.scrim)); ctx.fillRect(0, 0, W, H); ctx.restore();
+    fullDrawn = true;
+  }
 
-  // منطقة النص
+  // منطقة النص بتتبدّل مع حالة الإطار عشان مفيش تراكب ولا نص فوق وش
   let box = { x: 84, y: 470, w: W - 168, h: 980 };
-  // بعض القوالب بتستخدم عمود أضيق على اليمين (تخطيط تحريري مش نص في النص)
   if (th.col === 'right') box = { x: W - 96 - (W * 0.68), y: box.y, w: W * 0.68, h: box.h };
-  if (layout === 'bottom') box = { x: 84, y: 300, w: W - 168, h: 830 };
-  if (layout === 'top')    box = { x: 84, y: 900, w: W - 168, h: 760 };
-  if (layout === 'full')   box = { x: 84, y: 620, w: W - 168, h: 700 };
-  if (layout === 'circle') box = { x: 84, y: 820, w: W - 168, h: 800 };
+  if (state === 'half' || state === 'card') box = { x: 84, y: 210, w: W - 168, h: 860 };
+  if (state === 'top')  box = { x: 84, y: 960, w: W - 168, h: 780 };
+  if (state === 'full') box = { x: 84, y: 900, w: W - 168, h: 780 };
+  if (state === 'slit') box = { x: 60, y: 500, w: 400, h: 900 };
+  if (state === 'off')  box = { x: 84, y: 470, w: W - 168, h: 980 };
 
   // شكل المشهد: أيقونة ماركة أو واجهة مرسومة، والنص بيتزح تحته
   const vis = sc.visual === null ? null : (sc.visual || pickMeaningVisual(sc.text) || pickVisual(sc.text));
@@ -278,7 +336,7 @@ function drawScene(ctx, sc, spec, t, assets){
     setFont(ctx, 30, 700, FONTS.text);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
     const kw = ctx.measureText(sc.kicker).width + 54;
-    const ky = box.y + 46;
+    const ky = box.y + 10;
     if (th.kicker === 'plain') {
       ctx.fillStyle = th.accent;
       ctx.fillText(sc.kicker, cxText, ky + 1);
@@ -292,7 +350,7 @@ function drawScene(ctx, sc, spec, t, assets){
     }
   }
 
-  const cy = box.y + box.h / 2 + (sc.kicker ? 34 : 0);
+  const cy = box.y + box.h / 2 + (sc.kicker ? 46 : 0);
   let textBottom = cy;
 
   if (sc.type === 'stat') {
@@ -318,7 +376,7 @@ function drawScene(ctx, sc, spec, t, assets){
       }
     }
     // زر تحت النص
-    const by = cy + (f1.lines.length * f1.size * 1.3) / 2 + 90;
+    const by = Math.min(1170, Math.max(cy + (f1.lines.length * f1.size * 1.3) / 2 + 90, (textBottom || cy) + 96));
     setFont(ctx, 40, 700, FONTS.display);
     const label = 'من هنا';
     const bw = ctx.measureText(label).width + 120;
@@ -376,25 +434,26 @@ function drawScene(ctx, sc, spec, t, assets){
 
   // خط تمييز تحت النص
   const up = ease(mo.ease, clamp((lt - .1) / .5));
-  const uy = Math.min(box.y + box.h - 6, (textBottom || cy) + 52);
+  const uy = Math.min(1180, (textBottom || cy) + 56);
   ctx.fillStyle = hexA(th.accent, .85);
   ctx.fillRect(cxText - 60 * up, uy, 120 * up, 6);
 
   ctx.restore();
 
-  // الفيديو
-  if (hasFoot) {
+  // الفيديو — بيترسم بالمكان والحجم اللي الحركة حسبتهم، وبيدخل ويخرج فعلاً
+  if (hasFoot && fr && !fullDrawn) {
     const z = Number(spec.footage.zoom) || 115;
     const ox = Number(spec.footage.offsetX) || 0;
     const oy = Number(spec.footage.offsetY) || 0;
-    if (layout === 'bottom') drawVideoCover(ctx, assets.video, 70, 1210, W - 140, 560, z, 44, false, ox, oy);
-    else if (layout === 'top') drawVideoCover(ctx, assets.video, 70, 200, W - 140, 660, z, 44, false, ox, oy);
-    else if (layout === 'full') {
-      ctx.save(); ctx.globalAlpha = 1;
-      drawVideoCover(ctx, assets.video, 0, 0, W, H, z, 0, false, ox, oy);
-      ctx.fillStyle = hexA('#000000', .55); ctx.fillRect(0, 0, W, H);
-      ctx.restore();
-    } else if (layout === 'circle') drawVideoCover(ctx, assets.video, cxText - 230, 300, 460, 460, z, 0, true, ox, oy);
+    const onScreen = fr.y < H - 20 && fr.h > 40;
+    if (onScreen) {
+      drawVideoCover(ctx, assets.video, fr.x, fr.y, fr.w, fr.h, z, fr.r, false, ox, oy);
+      if (fr.scrim > 0.01) {
+        ctx.save(); ctx.globalAlpha = 1;
+        ctx.fillStyle = hexA('#000000', fr.scrim); ctx.fillRect(fr.x, fr.y, fr.w, fr.h);
+        ctx.restore();
+      }
+    }
   }
 }
 
