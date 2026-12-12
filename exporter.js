@@ -1,0 +1,169 @@
+/* exporter.js — تصدير الريل في المتصفح.
+   المسار الأساسي: WebCodecs (H.264) + mp4-muxer ← MP4 حقيقي.
+   لو المتصفح ما بيدعمش WebCodecs: MediaRecorder (MP4 لو متاح، وإلا WebM).
+   مسارين للإطارات: بدون فيديو = إطار-بإطار حتمي؛ مع فيديو المستخدم = تسجيل بالزمن الحقيقي. */
+
+import { Muxer, ArrayBufferTarget } from './mp4-muxer.mjs';
+import { drawFrame, W, H } from './render.js';
+
+const CODECS = [
+  'avc1.640028', // High 4.0
+  'avc1.4D4028', // Main 4.0
+  'avc1.42E028', // Baseline 4.0
+  'avc1.640032', // High 5.0
+];
+
+export function supportsWebCodecs(){
+  return typeof window.VideoEncoder === 'function' && typeof window.VideoFrame === 'function';
+}
+
+async function pickCodec(fps, bitrate){
+  if (!supportsWebCodecs()) return null;
+  for (const codec of CODECS) {
+    try {
+      const cfg = { codec, width: W, height: H, bitrate, framerate: fps, avc: { format: 'avc' } };
+      const r = await VideoEncoder.isConfigSupported(cfg);
+      if (r && r.supported) return cfg;
+    } catch (e) { /* جرّب اللي بعده */ }
+  }
+  return null;
+}
+
+function makeCanvas(){
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  return { canvas: c, ctx: c.getContext('2d', { alpha: false }) };
+}
+
+function makeEncoder(cfg, fps){
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: 'avc', width: W, height: H, frameRate: fps },
+    fastStart: 'in-memory',
+  });
+  let err = null;
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch (e) { err = e; } },
+    error: e => { err = e; },
+  });
+  enc.configure(cfg);
+  return { enc, muxer, getErr: () => err };
+}
+
+/**
+ * @param spec المواصفات
+ * @param assets {video}
+ * @param hooks {onProgress(frac, label), shouldStop()}
+ * @returns {{blob:Blob, ext:string, frames:number}}
+ */
+export async function exportVideo(spec, assets, hooks = {}){
+  const fps = spec.meta.fps || 30;
+  const total = Math.max(1, Math.round(spec.meta.duration * fps));
+  const onProgress = hooks.onProgress || (() => {});
+  const bitrate = 9_000_000;
+  const { canvas, ctx } = makeCanvas();
+  const cfg = await pickCodec(fps, bitrate);
+
+  /* ── 1 · WebCodecs + فيديو المستخدم: تسجيل بالزمن الحقيقي ── */
+  if (cfg && assets && assets.video) {
+    const { enc, muxer, getErr } = makeEncoder(cfg, fps);
+    const step = 1e6 / fps;
+    const v = assets.video;
+    const off = Math.max(0, Number(spec.footage.start) || 0);
+    try { v.pause(); v.currentTime = off; } catch (e) {}
+    await new Promise(r => setTimeout(r, 150));
+    try { await v.play(); } catch (e) {}
+
+    let emitted = 0;
+    const t0 = performance.now();
+    try {
+      await new Promise((resolve, reject) => {
+        const tick = () => {
+          if (hooks.shouldStop && hooks.shouldStop()) return reject(new Error('اتوقف التصدير'));
+          if (getErr()) return reject(getErr());
+          const el = (performance.now() - t0) / 1000;
+          const want = Math.min(total, Math.floor(el * fps) + 1);
+          while (emitted < want) {
+            drawFrame(ctx, spec, emitted / fps, assets);
+            const frame = new VideoFrame(canvas, { timestamp: Math.round(emitted * step), duration: Math.round(step) });
+            enc.encode(frame, { keyFrame: emitted % (fps * 2) === 0 });
+            frame.close();
+            emitted++;
+          }
+          onProgress(Math.min(1, el / spec.meta.duration), `تسجيل ${emitted}/${total}`);
+          if (emitted >= total) return resolve();
+          setTimeout(tick, Math.max(4, 1000 / fps - 4));
+        };
+        tick();
+      });
+    } finally {
+      try { v.pause(); } catch (e) {}
+    }
+    await enc.flush();
+    try { enc.close(); } catch (e) {}
+    muxer.finalize();
+    onProgress(1, 'خلص');
+    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', frames: emitted };
+  }
+
+  /* ── 2 · WebCodecs بدون فيديو: إطار-بإطار حتمي ── */
+  if (cfg) {
+    const { enc, muxer, getErr } = makeEncoder(cfg, fps);
+    const step = 1e6 / fps;
+    for (let i = 0; i < total; i++) {
+      if (hooks.shouldStop && hooks.shouldStop()) { try { enc.close(); } catch (e) {} throw new Error('اتوقف التصدير'); }
+      if (getErr()) throw getErr();
+      drawFrame(ctx, spec, i / fps, assets || {});
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * step), duration: Math.round(step) });
+      enc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+      frame.close();
+      if (i % 5 === 0) {
+        onProgress(i / total, `إطار ${i + 1} من ${total}`);
+        await new Promise(r => setTimeout(r, 0));
+      }
+      while (enc.encodeQueueSize > 12) await new Promise(r => setTimeout(r, 4));
+    }
+    await enc.flush();
+    try { enc.close(); } catch (e) {}
+    muxer.finalize();
+    onProgress(1, 'خلص');
+    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', frames: total };
+  }
+
+  /* ── 3 · احتياطي: MediaRecorder ── */
+  if (typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم تصدير الفيديو');
+  const stream = canvas.captureStream(fps);
+  const types = ['video/mp4;codecs=avc1.42E028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  const mime = types.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate });
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise(r => { rec.onstop = r; });
+  rec.start(200);
+
+  const dur = spec.meta.duration;
+  const t0 = performance.now();
+  if (assets && assets.video) { try { await assets.video.play(); } catch (e) {} }
+  await new Promise(resolve => {
+    const tick = () => {
+      const el = (performance.now() - t0) / 1000;
+      if (el >= dur) return resolve();
+      drawFrame(ctx, spec, Math.min(dur - 0.001, el), assets || {});
+      onProgress(el / dur, 'تسجيل…');
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  rec.stop();
+  await stopped;
+  if (assets && assets.video) { try { assets.video.pause(); } catch (e) {} }
+  const outMime = rec.mimeType || mime || 'video/webm';
+  onProgress(1, 'خلص');
+  return { blob: new Blob(chunks, { type: outMime }), ext: outMime.includes('mp4') ? 'mp4' : 'webm', frames: Math.round(dur * fps) };
+}
+
+export function exportPNG(spec, t, assets){
+  const { canvas, ctx } = makeCanvas();
+  drawFrame(ctx, spec, t, assets || {});
+  return new Promise(res => canvas.toBlob(b => res(b), 'image/png'));
+}
