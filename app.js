@@ -3,7 +3,8 @@
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION } from './spec.js';
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
-import { analyzeWithModel, validateSpec, deviceId } from './llm.js';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice } from './llm.js';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -15,6 +16,11 @@ const state = {
   playing: false,
   busy: false,
   asked: { mood: false, foot: false },
+  voice: null,          // Float32Array الكلام كامل
+  voiceSegs: null,      // كل مشهد وجملته
+  voiceStale: false,
+  voiceBusy: false,
+  specBase: null,       // المواصفات قبل ما نمدّدها على الكلام
 };
 
 /* ───────── تنقّل ───────── */
@@ -83,6 +89,7 @@ async function analyze(text, opts = {}){
     bubble('قسّمت كلامك ' + res.spec.scenes.length + ' مشاهد، والريل حوالي ' + Math.round(res.spec.meta.duration) + ' ثانية.');
     bubble('تحب أغيّر إيه؟');
     chips(['جريء', 'هادي', 'حماسي', 'خلي اللون برتقالي']);
+    if ($('voice-on') && $('voice-on').checked) makeVoice(true);
     return;
   } catch (e) {
     b.remove();
@@ -107,6 +114,50 @@ function bubble(text, who = 'a'){
   return d;
 }
 function toastChat(t){ bubble(t, 'a'); }
+
+/* ───────── الصوت ───────── */
+function voiceText(spec){
+  return spec.scenes.map(sc => sc.text).join('\n');
+}
+
+async function makeVoice(quiet = false){
+  if (!state.spec || state.voiceBusy) return;
+  state.voiceBusy = true;
+  const msg = $('voice-msg');
+  if (msg) msg.textContent = 'بجهّز الصوت…';
+  const bubbleEl = quiet ? null : bubble('بسجّل الصوت…');
+  try {
+    const res = await synthVoice(voiceText(state.spec), { style: 'صوت مصري طبيعي، واثق ومش متكلف' });
+    if (bubbleEl) bubbleEl.remove();
+    const segs = splitBySilence(res.pcm, res.sr, state.spec.scenes.length, state.spec.scenes.map(sc => sc.text.length));
+    state.specBase = JSON.parse(JSON.stringify(state.spec));
+    state.voiceSegs = segs;
+    state.spec = retimeToVoice(state.spec, segs);
+    state.voice = buildTrack(state.spec, segs, res.sr);
+    state.voiceStale = false;
+    renderSpec();
+    drawAt(0);
+    if (msg) msg.textContent = 'الصوت جاهز (' + state.spec.meta.duration.toFixed(1) + ' ثانية).';
+    if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل بالصوت.';
+    return true;
+  } catch (e) {
+    if (bubbleEl) bubbleEl.remove();
+    if (msg) msg.textContent = 'الصوت مش جاهز دلوقتي: ' + (e && e.message ? e.message : 'خطأ');
+    if ($('voice-note')) $('voice-note').textContent = 'الريل هينزل من غير صوت.';
+    return false;
+  } finally {
+    state.voiceBusy = false;
+  }
+}
+
+function dropVoice(){
+  state.voice = null;
+  state.voiceSegs = null;
+  if (state.specBase) { state.spec = state.specBase; renderSpec(); }
+  if ($('voice-msg')) $('voice-msg').textContent = 'الصوت مقفول.';
+  if ($('voice-note')) $('voice-note').textContent = '';
+  drawAt(0);
+}
 
 function chips(list){
   const old = document.querySelector('.chiprow');
@@ -150,6 +201,7 @@ function send(text){
     return;
   }
   if (res.spec) { state.spec = res.spec; renderSpec(); }
+  if (state.voice) { state.voiceStale = true; if ($('voice-msg')) $('voice-msg').textContent = 'غيّرت الكلام — اضغط «اسمع الصوت» يتحسب من جديد.'; }
   bubble(res.reply || 'تمام.');
   if (state.spec) drawAt(state.t);
 }
@@ -302,6 +354,24 @@ $('model-again').addEventListener('click', () => {
   analyze(text);
 });
 
+/* ───────── أزرار الصوت ───────── */
+const voiceOn = $('voice-on');
+if (voiceOn) voiceOn.addEventListener('change', () => {
+  if (voiceOn.checked) { if (state.spec && !state.voice) makeVoice(); }
+  else dropVoice();
+});
+const voicePlay = $('voice-play');
+if (voicePlay) voicePlay.addEventListener('click', async () => {
+  if (!state.spec) return;
+  if (!state.voice || state.voiceStale) { const ok = await makeVoice(); if (!ok) return; }
+  try {
+    const url = URL.createObjectURL(toWav(state.voice, 24000));
+    const a = new Audio(url);
+    a.play();
+    setTimeout(() => URL.revokeObjectURL(url), 20000);
+  } catch (e) {}
+});
+
 /* ───────── تصدير ───────── */
 function download(blob, name){
   const a = document.createElement('a');
@@ -326,7 +396,18 @@ $('export').addEventListener('click', async () => {
   try {
     await ensureFonts();
     if (state.video) { try { state.video.pause(); } catch (e) {} }
-    const res = await exportVideo(state.spec, { video: state.video }, {
+
+    let audio = null;
+    if (voiceOn && voiceOn.checked && state.spec) {
+      if (!state.voice || state.voiceStale) {
+        $('export-msg').textContent = 'بجهّز الصوت…';
+        const ok = await makeVoice(true);
+        if (!ok) $('export-msg').textContent = 'الصوت مش جاهز، بننزّل من غير صوت…';
+      }
+      if (state.voice) audio = await encodeTrack(state.voice, 24000);
+    }
+
+    const res = await exportVideo(state.spec, { video: state.video, audio, audioPcm: state.voice, audioSampleRate: 24000 }, {
       onProgress: (f, label) => {
         $('bar').style.width = Math.round(f * 100) + '%';
         $('export-msg').textContent = label + ' — ' + Math.round(f * 100) + '%';
@@ -336,7 +417,7 @@ $('export').addEventListener('click', async () => {
     download(res.blob, name);
     const mb = (res.blob.size / 1048576).toFixed(1);
     $('export-msg').className = 'msg';
-    $('export-msg').textContent = `الريل جاهز (${mb} ميجا). لو مش نزل لوحده، اضغط الزرار تحت.`;
+    $('export-msg').textContent = `الريل جاهز (${mb} ميجا)${res.audio ? ' بالصوت' : ''}. لو مش نزل لوحده، اضغط الزرار تحت.`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(res.blob);
     a.download = name;
