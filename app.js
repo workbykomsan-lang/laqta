@@ -701,6 +701,21 @@ function loadFootage(f, url, depth){
     if (ok) {
       lockVoiceForUpload(true);
       if (state.spec) state.spec.footage.src = 'upload';
+      // قسم تعديل الفيديو: الريل بطول المقطع نفسه
+      if (state.section === 'video' && state.spec && isFinite(v.duration) && v.duration > 0.5) {
+        const dur = Math.min(90, Math.max(1, v.duration - (Number(state.spec.footage.start) || 0)));
+        state.spec.meta.duration = +dur.toFixed(3);
+        if (state.spec.scenes.length === 1) {
+          state.spec.scenes[0].t0 = 0;
+          state.spec.scenes[0].t1 = +dur.toFixed(3);
+        } else {
+          // نوزّع المشاهد على الطول الجديد
+          const n = state.spec.scenes.length;
+          state.spec.scenes.forEach((sc, i) => { sc.t0 = +(dur * i / n).toFixed(3); sc.t1 = +(dur * (i + 1) / n).toFixed(3); });
+        }
+        renderSpec();
+        if ($('t-all')) $('t-all').textContent = dur.toFixed(1);
+      }
       $('footage-info').textContent += ' — ظاهر ورا الكلام ✓';
       if ($('export-msg')) { $('export-msg').className = 'msg'; $('export-msg').textContent = ''; }
     } else if (depth === 0) {
@@ -820,7 +835,12 @@ $('export').addEventListener('click', async () => {
       $('export-msg').textContent = 'بسجّل صوت الفيديو…';
       try {
         const cap = await captureFromVideoElement(state.video, p => { $('bar').style.width = Math.round(p * 100) + '%'; }, state.spec.footage.start || 0);
-        if (cap && cap.pcm && cap.pcm.length) audio = await encodeTrack(cap.pcm, cap.sr);
+        if (cap && cap.pcm && cap.pcm.length) {
+          // نقصّ الصوت على طول الريل بالظبط عشان الصورة والصوت يخلصوا مع بعض
+          const want = Math.round((state.spec.meta.duration + 0.05) * cap.sr);
+          const pcm2 = cap.pcm.length > want ? cap.pcm.subarray(0, want) : cap.pcm;
+          audio = await encodeTrack(pcm2, cap.sr);
+        }
         if (!audio) $('export-msg').textContent = 'الفيديو مفيهوش صوت، الريل هينزل صامت.';
       } catch (e) {}
     } else if (voiceOn && voiceOn.checked && state.spec) {
