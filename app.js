@@ -1,17 +1,60 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122044';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612122044';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122044';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122044';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122044';
-import { probeAudio, describeAudio } from './probe.js?v=202612122044';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122044';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122044';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612122044';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122044';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122200';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612122200';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122200';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122200';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122200';
+import { probeAudio, describeAudio } from './probe.js?v=202612122200';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122200';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122200';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612122200';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122200';
 
 const $ = id => document.getElementById(id);
+
+/* ── شريط تقدّم جوه إطار المعاينة: شكل واحد لكل العمليات الطويلة ──
+   النسبة دايمًا من الشغل الحقيقي (بايتات مقروءة، أجزاء اتسمعت، إطارات اتعملت)،
+   ولو الخطوة مفيهاش قياس بنعرض شريط ماشي بدل رقم مخترع. */
+const AR_D = '٠١٢٣٤٥٦٧٨٩';
+const arNum = n => String(n).replace(/[0-9]/g, d => AR_D[+d]);
+const SL = {
+  el: null, stepEl: null, barEl: null, pctEl: null, hideT: 0,
+  init(){ this.el = $('stage-load'); this.stepEl = $('stage-load-step'); this.barEl = $('stage-load-bar'); this.pctEl = $('stage-load-pct'); },
+  start(text){
+    this.init();
+    if (!this.el) return;
+    clearTimeout(this.hideT);
+    this.el.hidden = false;
+    this.el.classList.remove('is-done');
+    this.el.style.opacity = '';
+    this.el.style.transform = '';
+    this.set(null, text || 'شغّال…');
+  },
+  set(p, text){
+    if (!this.el) this.init();
+    if (!this.el) return;
+    if (text != null && this.stepEl) this.stepEl.textContent = text;
+    if (p == null || !isFinite(p)) {
+      this.el.classList.add('is-indet');
+      if (this.pctEl) this.pctEl.textContent = '';
+      return;
+    }
+    this.el.classList.remove('is-indet');
+    const v = Math.max(0, Math.min(1, p));
+    if (this.barEl) this.barEl.style.width = (v * 100).toFixed(1) + '%';
+    if (this.pctEl) this.pctEl.textContent = arNum(Math.round(v * 100)) + '٪';
+  },
+  /* بنقفل الشريط بعد ما الإطار الجديد يكون اترسم فعلاً، عشان مفيش قفزة ولا وميض */
+  async end(){
+    this.init();
+    if (!this.el || this.el.hidden) return;
+    this.set(1);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    this.el.classList.add('is-done');
+    this.hideT = setTimeout(() => { this.el.hidden = true; this.el.classList.remove('is-done'); this.el.classList.remove('is-indet'); if (this.barEl) this.barEl.style.width = '0'; if (this.pctEl) this.pctEl.textContent = ''; }, 300);
+  },
+};
 const state = {
   spec: null,
   mood: 'bold',
@@ -116,23 +159,30 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   if (prog) prog.hidden = false;
   try { vidIn2.value = ''; } catch (e2) {}
   if (mb > 220) { if (msg) { msg.className = 'msg err'; msg.textContent = 'الفيديو كبير (' + Math.round(mb) + ' ميجا). جرّب مقطع أقصر.'; } return; }
+  /* الشريط جوه إطار المعاينة: قراية الملف ← فتح الفيديو ← فك الصوت ← سمع الكلام ← القص */
+  SL.start('بنقرا الفيديو من الموبايل…');
   // نحطه كأساس للريل (من غير مواصفات مؤقتة — المواصفات بتيجي من كلامه)
   state.transcribing = true;
   state.clipFile = f;
   go('render');
   const box = $('foot-box'); if (box) box.open = true;
   try {
+    SL.set(0.12, 'بنفتح الفيديو…');
     const loaded = await loadFootage(f, URL.createObjectURL(f), 0);
-    decodeClipAudio(f).then(r => { if (r && r.buf) { state.clipAudio = r; } }).catch(() => {});
+    decodeClipAudio(f, p => SL.set(0.13 + 0.12 * p, 'بنفك صوت الفيديو…'))
+      .then(r => { if (r && r.buf) { state.clipAudio = r; SL.set(0.26, 'بسمع كلامك…'); } }).catch(() => {});
     // نعرض الإطار اللي عند بداية المعاينة، مش أول إطار في الملف
     if (loaded && loaded.ok) { state.t = Math.max(state.t, 0.35); seekPreviewTo(state.t); }
     if (!loaded || !loaded.ok) throw new Error('الفيديو ده مش مقروء في المتصفح. جرّب MP4 (H.264).');
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
-    const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; }, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
+    SL.set(0.27, 'بسمع كلامك…');
+    const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; },
+      p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; SL.set(0.27 + 0.58 * p, 'بسمع كلامك…'); });
     state.transcript = tr.text || tr.segments.map(x => x.text).join(' ');
     state.speechSegs = (tr.segments || []).map(x => ({ t0: +x.t0.toFixed(3), t1: +x.t1.toFixed(3), text: x.text }));
     /* الترتيب: بنقص السكتات الأول على الصوت والزمن، وبعدين بنبني الكابشن
        من الكلام على الزمن المقصوص نفسه، فاللي مكتوب يطابق اللي في الريل. */
+    SL.set(0.87, 'بنقص السكتات…');
     const clipDur = loaded.duration > 0.5 ? Math.min(90, loaded.duration) : 0;
     const sr0 = state.clipAudio && state.clipAudio.buf ? state.clipAudio.buf.sampleRate : 0;
     let segsForSpec = state.speechSegs;
@@ -164,8 +214,10 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       renderSpec();
     }
     saveLast();
+    SL.set(0.97, 'بنجهّز المعاينة…');
     drawAt(Math.min(0.4, (state.spec.meta.duration || 1) / 2));
     renderTemplates();
+    await SL.end();
     if (msg) { msg.className = 'msg'; msg.textContent = 'جاهز: ' + state.spec.scenes.length + ' مشهد من كلامك.'; }
     state.transcribing = false;
   } catch (err) {
@@ -179,6 +231,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   } finally {
     if (prog) prog.hidden = true;
     if (bar) bar.style.width = '0';
+    await SL.end();
   }
 });
 
@@ -671,11 +724,7 @@ if (resetFrame2) resetFrame2.addEventListener('click', () => { if (state.spec) s
 function frameTools(on){
   const t = $('frame-tools');
   if (t) t.hidden = !on;
-  // بعد ما المقطع يتحمّل: مفيش أزرار رفع تانية، بس «غيّر الفيديو»
-  const up = $('foot-upload'), ch = $('foot-change'), up2 = $('vid2-upload');
-  if (up) up.hidden = !!on;
-  if (ch) ch.hidden = !on;
-  if (up2) up2.hidden = !!on;
+  // زرار الرفع بيفضل مكانه (عشان يقدر يغيّر المقطع)، بنشيل بس التلميح
   // لما المقطع يتحمّل، صندوق التفاصيل يبقى «ظبط مكان الفيديو» بدل «ارفع مقطع»
   const box = $('foot-box');
   if (box) { const sum = box.querySelector('summary'); if (sum) sum.textContent = on ? 'ظبط مكان الفيديو' : 'عايز وشك في الريل؟'; }
@@ -949,12 +998,14 @@ $('footage').addEventListener('change', e => {
 });
 
 ['f-layout', 'f-zoom', 'f-start', 'f-scope'].forEach(id => {
-  $(id).addEventListener('input', () => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener('input', () => {
     if (!state.spec) return;
-    state.spec.footage.layout = $('f-layout').value;
-    state.spec.footage.zoom = Number($('f-zoom').value);
-    state.spec.footage.start = Number($('f-start').value) || 0;
-    state.spec.footage.scope = $('f-scope').value;
+    if ($('f-layout')) state.spec.footage.layout = $('f-layout').value;
+    if ($('f-zoom')) state.spec.footage.zoom = Number($('f-zoom').value);
+    if ($('f-start')) state.spec.footage.start = Number($('f-start').value) || 0;
+    if ($('f-scope')) state.spec.footage.scope = $('f-scope').value;
     state.spec.footage.src = state.video ? 'upload' : 'none';
     if (state.video) { try { state.video.currentTime = state.spec.footage.start + state.t; } catch (e) {} }
     drawAt(state.t);
@@ -1043,13 +1094,13 @@ function mapSegsToCut(segs, kept){
 }
 
 /* القص: بيتاخد الصوت (المنضّف أو الأصلي) وزمن الكلام، ويرجّع صوت مقصوص + نوافذ الزمن */
-function buildCut(buf, sr, segs, total, opts){
+function buildCut(buf, sr, segs, total, opts, onProg){
   const ch = buf.numberOfChannels;
   const mono = new Float32Array(buf.length);
   for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < buf.length; i++) mono[i] += d[i] / ch; }
   let r = null;
   if (segs && segs.length > 1) { r = cutFromSpeech(segs, total, opts); r.source = 'asr'; }
-  if (!r || !r.cuts.length) { r = analyzeSilences(mono, sr, opts); r.source = 'energy'; }
+  if (!r || !r.cuts.length) { r = analyzeSilences(mono, sr, opts, onProg); r.source = 'energy'; }
   if (!r.cuts.length) return null;
   r.pcm = cutPcm(mono, sr, r.kept);
   return r;
@@ -1092,11 +1143,13 @@ $('clean-audio').addEventListener('click', async () => {
   btn.disabled = true;
   msg.className = 'msg';
   msg.textContent = 'بنشيل الضوضاء… سيب الصفحة مفتوحة.';
+  SL.start('بنشيل الضوضاء…');
   try {
     const src = await clipMono(true);          // الأصل دايمًا
     if (!src) throw new Error('مش قادر أقرا صوت المقطع.');
+    SL.set(0.04, 'بنشيل الضوضاء…');
     const before = noiseFloorDb(src.pcm, src.sr);
-    const clean = denoise(src.pcm, src.sr, 1.3);
+    const clean = denoise(src.pcm, src.sr, 1.3, p => SL.set(0.04 + 0.86 * p, 'بنشيل الضوضاء…'));
     const after = noiseFloorDb(clean, src.sr);
     state.audioClean = { pcm: clean, sr: src.sr, before, after };
     state.cleanBase = true;
@@ -1107,11 +1160,13 @@ $('clean-audio').addEventListener('click', async () => {
     msg.textContent = drop >= 6
       ? 'الصوت بقى أنضف: ضوضاء الخلفية اختفت تقريبًا، وصوتك زي ما هو.'
       : 'الصوت اتنضّف شوية. المقطع ده أصلاً مفيهوش ضوضاء كتير.';
+    SL.set(0.95, 'بنعيد بناء الريل…');
     await rebuildReel();
+    await SL.end();
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e && e.message ? e.message : 'مش قادر أنضّف الصوت.';
-  } finally { btn.disabled = false; }
+  } finally { btn.disabled = false; await SL.end(); }
 });
 
 $('clean-undo').addEventListener('click', async () => {
@@ -1154,14 +1209,14 @@ function snapScenesToAudio(spec, pcm, sr){
 }
 
 /* بعد أي تغيير في الصوت: نقص السكتات من الأول، وبعدين نبني الكابشن من الزمن المقصوص */
-async function rebuildReel(){
+async function rebuildReel(onProg){
   if (!state.spec || !state.clipAudio || !state.speechSegs) return;
   const sr = state.clipAudio.buf.sampleRate;
   const total = state.clipAudio.buf.duration;
   const baseBuf = state.clipAudio.buf;
   const opts = silenceOpts();
   let segs = state.speechSegs;
-  const c = buildCut(baseBuf, sr, state.speechSegs, total, opts);
+  const c = buildCut(baseBuf, sr, state.speechSegs, total, opts, onProg);
   if (c) {
     if (state.audioClean) {
       // القص على الصوت المنضّف
@@ -1195,20 +1250,23 @@ $('cut-silence').addEventListener('click', async () => {
   btn.disabled = true;
   msg.className = 'msg';
   msg.textContent = 'بسمع المقطع وبشوف السكتات…';
+  SL.start('بسمع المقطع وبشوف السكتات…');
   try {
     if (!state.clipAudio) {
       const src = await clipMono();
       if (!src) throw new Error('مش قادر أقرا صوت المقطع.');
     }
-    await rebuildReel();
+    await rebuildReel(p => SL.set(0.05 + 0.85 * p, 'بسمع المقطع وبشوف السكتات…'));
+    SL.set(0.95, 'بنعيد بناء الريل…');
     const c = state.cutInfo;
     if (!c || !c.cuts.length) msg.textContent = 'مفيش سكتات أطول من ' + silenceOpts().minPause + ' ثانية في المقطع.';
     else msg.textContent = 'قصّينا ' + c.saved.toFixed(1) + ' ثانية سكتة. الريل بقى ' + c.out.toFixed(1) + ' ثانية.';
     $('silence-undo').hidden = false;
+    await SL.end();
   } catch (e) {
     msg.className = 'msg err';
     msg.textContent = e && e.message ? e.message : 'مش قادر أقص السكتات.';
-  } finally { btn.disabled = false; }
+  } finally { btn.disabled = false; await SL.end(); }
 });
 
 $('silence-undo').addEventListener('click', () => {
@@ -1241,6 +1299,7 @@ $('export').addEventListener('click', async () => {
   $('export-msg').className = 'msg';
   $('export-msg').textContent = 'بنجهّز الريل… سيب الصفحة مفتوحة.';
   $('export-out').innerHTML = '';
+  SL.start('بنجهّز الريل…');
   try {
     await ensureFonts();
     if (state.footageBroken) {
@@ -1332,6 +1391,7 @@ $('export').addEventListener('click', async () => {
       onProgress: (f, label) => {
         $('bar').style.width = Math.round(f * 100) + '%';
         $('export-msg').textContent = label + ' — ' + Math.round(f * 100) + '%';
+        SL.set(f, 'بنجهّز الريل…');
       },
     });
     const name = 'laqta-' + (state.spec.meta.title || 'reel').replace(/[^\u0621-\u064A0-9A-Za-z]+/g, '-').slice(0, 30) + '.' + res.ext;
