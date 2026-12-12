@@ -158,7 +158,7 @@ function transcribeErrorText(status, data){
 /**
  * يبعت الصوت (WAV base64) للوسيط ويرجّع الكلام مقسّم بزمنه.
  */
-export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 120000){
+export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 150000){
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const dev = deviceId();
