@@ -4,7 +4,7 @@ import { parseScript, applyCommand, normalize, summarize, segment, words, VERSIO
 import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip } from './transcribe.js';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js';
 import { probeAudio, describeAudio } from './probe.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
@@ -120,6 +120,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   const box = $('foot-box'); if (box) box.open = true;
   try {
     const loaded = await loadFootage(f, URL.createObjectURL(f), 0);
+    decodeClipAudio(f).then(r => { if (r && r.buf) { state.clipAudio = r; } }).catch(() => {});
     if (!loaded || !loaded.ok) throw new Error('الفيديو ده مش مقروء في المتصفح. جرّب MP4 (H.264).');
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
     const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; }, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
@@ -928,7 +929,29 @@ $('export').addEventListener('click', async () => {
     let audio = null;
     let audioWhy = '';
     const uploadMode = !!(state.video && state.spec && state.spec.footage.src === 'upload');
-    if (uploadMode) {
+    if (uploadMode && state.clipAudio && state.clipAudio.buf) {
+      // الصوت من الملف نفسه، مقصوص بالظبط على نفس اللحظة اللي بتبدأ منها الصورة
+      try {
+        const src = state.clipAudio.buf, sr = src.sampleRate;
+        const start = Math.max(0, Number(state.spec.footage.start) || 0);
+        const dur = Math.max(0.2, state.spec.meta.duration || 0);
+        const from = Math.min(src.length, Math.round(start * sr));
+        const to = Math.min(src.length, Math.round((start + dur) * sr));
+        const n = Math.max(0, to - from);
+        if (n > 0) {
+          const mono = new Float32Array(n);
+          const ch = src.numberOfChannels;
+          for (let c = 0; c < ch; c++) {
+            const d = src.getChannelData(c);
+            for (let i = 0; i < n; i++) mono[i] += d[from + i] / ch;
+          }
+          audio = await encodeTrack(mono, sr);
+          if (!audio) audioWhy = 'ترميز الصوت فشل (معدل ' + sr + ')';
+        } else audioWhy = 'المقطع أقصر من طول الريل';
+      } catch (e) { audioWhy = 'خطأ في قص الصوت: ' + (e && e.message ? e.message : e); }
+      state.audioDiag = { uploadMode, source: 'file', why: audioWhy || 'ok', got: !!audio, codec: audio ? audio.codec : null, rate: audio ? audio.sampleRate : null };
+      if (!audio) $('export-msg').textContent = 'مش قادر أستخدم صوت الفيديو، الريل هينزل صامت.';
+    } else if (uploadMode) {
       $('export-msg').textContent = 'بسجّل صوت الفيديو…';
       try {
         const cap = await captureFromVideoElement(state.video, p => { $('bar').style.width = Math.round(p * 100) + '%'; }, state.spec.footage.start || 0);
