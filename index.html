@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
 <meta name="theme-color" content="#02462E">
-<title>لقطة — من السكريبت للريل</title>
-<meta name="description" content="اكتب سكريبتك، حوّله لمواصفات موشن جرافيك، وصدّر ريل 1080×1920 من المتصفح. مجاني وبلا سيرفر.">
+<title>لقطة — ريل جاهز من كلامك</title>
+<meta name="description" content="اكتب اللي عايز تقوله، وطلع ريل عمودي جاهز من المتصفح. من غير برامج ومن غير تسجيل.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2302462E'/><path d='M9 11h14M9 16h9M9 21h14' stroke='%23FEC700' stroke-width='3' stroke-linecap='round'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,211 +16,169 @@
 
 <header class="top">
   <div class="brand">
-    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
       <rect width="32" height="32" rx="9" fill="#FEC700"/>
       <path d="M9 10.5h14M9 16h9M9 21.5h14" stroke="#02462E" stroke-width="3.2" stroke-linecap="round"/>
     </svg>
     <div>
       <b>لقطة</b>
-      <span class="latin">LAQTA</span>
+      <span class="latin">ريل من كلامك</span>
     </div>
   </div>
-  <p class="tag">سكريبت ← مواصفات موشن ← ريل 1080×1920</p>
 </header>
 
-<nav class="steps" id="steps" aria-label="خطوات">
-  <button class="step is-on" data-step="script"><i>1</i><span>السكريبت</span></button>
-  <button class="step" data-step="chat"><i>2</i><span>الشات</span></button>
-  <button class="step" data-step="spec"><i>3</i><span>المواصفات</span></button>
-  <button class="step" data-step="render"><i>4</i><span>الريل</span></button>
+<nav class="steps" id="steps" aria-label="الخطوات">
+  <button class="step is-on" data-step="script"><i>1</i><span>اكتب</span></button>
+  <button class="step" data-step="chat"><i>2</i><span>عدّل</span></button>
+  <button class="step" data-step="render"><i>3</i><span>نزّل</span></button>
 </nav>
 
 <main>
 
-<!-- ───────────── 1 · السكريبت ───────────── -->
+<!-- ───────────── 1 · اكتب ───────────── -->
 <section class="panel is-on" id="panel-script">
-  <h1>اكتب السكريبت اللي بيتكلم عنه الفيديو</h1>
-  <p class="lead">سطر أو سطرين لكل فكرة. البرنامج يقطّعه لمشاهد، يحسب ثانية كل مشهد، ويطلع لك مواصفات كاملة تقدر تعدّلها.</p>
-
-  <details class="card settings" id="settings">
-    <summary>توكن الوصول — للتحليل بالذكاء الاصطناعي (اختياري)</summary>
-    <p class="hint">التحليل بالـ AI بيشتغل على مفتاح صاحب الموقع على السيرفر، مش في الصفحة. انت محتاج توكن الوصول بتاعك بس. من غير توكن، الموقع بيشتغل بالمحلّل الثابت (قواعد) على طول.</p>
-    <label class="field"><span>توكن الوصول</span>
-      <input id="token" type="password" placeholder="lq_..." autocomplete="off" spellcheck="false">
-    </label>
-    <p class="hint">التوكن بيتحفظ في متصفحك بس (localStorage على الجهاز ده). كل طلب بيعدّي على عدّاد عند صاحب الموقع، وله حد يومي.</p>
-    <div class="row">
-      <button class="btn primary" id="save-key">احفظ</button>
-      <button class="btn ghost" id="clear-key">امسح</button>
-      <span class="msg" id="key-msg"></span>
-    </div>
-    <details class="adv">
-      <summary>متقدم — عنوان الخدمة</summary>
-      <label class="field"><span>Worker URL</span>
-        <input id="endpoint" placeholder="https://laqta-proxy.<account>.workers.dev" autocomplete="off" spellcheck="false">
-      </label>
-    </details>
-  </details>
+  <h1>اكتب اللي عايز تقوله</h1>
+  <p class="lead">سطرين أو تلاتة كفاية. هنقسّمهم مشاهد ونطلع ريل جاهز.</p>
 
   <label class="field">
-    <span>السكريبت</span>
-    <textarea id="script" rows="9" placeholder="مثال:
-محتاج موقعك يبقى جاهز في دقايق؟
+    <span>كلامك</span>
+    <textarea id="script" rows="7" placeholder="مثال:
+محتاج موقع يبقى جاهز في دقايق؟
 من غير مبرمج ومن غير كود.
 اختار قالب، اكتب اسمك، واضغط نشر.
-اللينك بتاعك جاهز على طول."></textarea>
-    <small><b id="script-words">0</b> كلمة · تقدير المدة <b id="script-dur">0</b> ثانية</small>
+ببلاش أول 15 يوم."></textarea>
+    <small><b id="script-words">0</b> كلمة · الريل هيبقى حوالي <b id="script-dur">0</b> ثانية</small>
   </label>
 
-  <div class="grid2">
-    <label class="field">
-      <span>المزاج</span>
-      <select id="mood">
-        <option value="bold">جريء — تكبير، قصّ سريع</option>
-        <option value="clean">نظيف — هادي، مسافات واسعة</option>
-        <option value="punch">حماسي — حركة كتير وتلوين</option>
-      </select>
-    </label>
-    <label class="field">
-      <span>سرعة الكلام</span>
-      <select id="pace">
-        <option value="2.6">عادي (2.6 كلمة/ث)</option>
-        <option value="3.2">سريع (3.2)</option>
-        <option value="2.1">هادي (2.1)</option>
-      </select>
-    </label>
+  <div class="field">
+    <span>شكل الريل</span>
+    <div class="chips" id="mood-chips">
+      <button class="chip is-on" data-mood="bold">جريء</button>
+      <button class="chip" data-mood="clean">هادي</button>
+      <button class="chip" data-mood="punch">حماسي</button>
+    </div>
+    <small>جريء = خط كبير وقصّ سريع · هادي = مسافات وحركة ناعمة · حماسي = حركة كتير</small>
   </div>
 
-  <div class="row">
-    <button class="btn primary" id="to-chat">كمّل للشات →</button>
-    <button class="btn ghost" id="demo">جرّب مثال</button>
-  </div>
+  <button class="btn primary big" id="to-chat">اعمل الريل</button>
+  <button class="btn ghost wide" id="demo">شوف مثال جاهز</button>
+
+  <details class="adv" id="settings">
+    <summary>عندك كود دخول؟</summary>
+    <p class="hint">كود الدخول بيخلّي البرنامج يفهم كلامك أحسن. من غير كود، الريل بيطلع عادي بالمحلّل الأساسي.</p>
+    <label class="field">
+      <span>كود الدخول</span>
+      <input id="token" type="password" placeholder="lq_..." autocomplete="off" spellcheck="false">
+      <small>الكود من صاحب الموقع، وبيتحفظ على موبايلك بس.</small>
+    </label>
+    <div class="row">
+      <button class="btn primary" id="save-key">احفظ</button>
+      <button class="btn ghost" id="test-key">اختبر</button>
+      <button class="btn ghost" id="clear-key">امسح</button>
+    </div>
+    <div class="msg" id="key-msg"></div>
+    <label class="field">
+      <span>عنوان الخدمة (للمطوّر)</span>
+      <input id="endpoint" placeholder="https://…workers.dev" autocomplete="off" spellcheck="false" dir="ltr">
+    </label>
+  </details>
 </section>
 
-<!-- ───────────── 2 · الشات ───────────── -->
+<!-- ───────────── 2 · عدّل ───────────── -->
 <section class="panel" id="panel-chat">
-  <h1>الشات يظبط التفاصيل</h1>
-  <p class="lead">كل رد بيعدّل في المواصفات على طول. تقدر تسألني أعدّل مشهد أو لون أو مدة.</p>
+  <h1>عدّل براحتك</h1>
+  <p class="lead">قول لي اللي عايز تغيّره بالكلام العادي، وأنا أظبطه.</p>
 
   <div class="chat" id="chat" aria-live="polite"></div>
 
   <form class="chatbar" id="chat-form" autocomplete="off">
-    <input id="chat-input" placeholder="اكتب ردك… مثلاً: خلي الألوان أخضر وأصفر" aria-label="رسالة">
-    <button class="btn primary" type="submit">إرسال</button>
+    <input id="chat-input" placeholder="مثلاً: خلي اللون برتقالي" aria-label="رسالة">
+    <button class="btn primary" type="submit">ابعت</button>
   </form>
 
-  <div class="row">
-    <button class="btn ghost" id="chat-to-spec">شوف المواصفات →</button>
-    <button class="btn ghost" id="model-again">أعد التحليل بالـ AI</button>
-  </div>
+  <button class="btn primary big" id="chat-to-render">شوف الريل</button>
+
+  <details class="adv">
+    <summary>متقدم</summary>
+    <div class="row">
+      <button class="btn ghost" id="open-spec">المواصفات (JSON)</button>
+      <button class="btn ghost" id="model-again">حلّل تاني بالـ AI</button>
+    </div>
+    <p class="hint">المواصفات هي اللي بتتحوّل لفيديو. نفس الملف بيدّي نفس الريل بالظبط.</p>
+  </details>
 </section>
 
-<!-- ───────────── 3 · المواصفات ───────────── -->
+<!-- ───────────── المواصفات (من المتقدم) ───────────── -->
 <section class="panel" id="panel-spec">
   <h1>المواصفات</h1>
-  <p class="lead">المواصفات هي العقد: نفس المواصفات = نفس الفيديو بالظبط، في أي متصفح وفي أي وقت.</p>
-
+  <p class="lead">ملف JSON بكل مشهد ومدة. تعدّل هنا لو انت عارف اللي بتعمله.</p>
   <div class="specsum" id="specsum"></div>
-
   <div class="row">
-    <button class="btn ghost" id="copy-spec">انسخ JSON</button>
-    <button class="btn ghost" id="dl-spec">نزّل spec.json</button>
-    <label class="btn ghost filebtn">ارفع spec.json<input type="file" id="load-spec" accept=".json,application/json" hidden></label>
+    <button class="btn ghost" id="dl-spec">نزّل الملف</button>
+    <label class="btn ghost filebtn">ارفع ملف<input type="file" id="load-spec" accept=".json,application/json" hidden></label>
   </div>
-
-  <details class="raw" open>
-    <summary>JSON</summary>
-    <textarea id="spec-json" spellcheck="false" rows="18"></textarea>
-    <div class="row"><button class="btn ghost" id="apply-json">طبّق الـ JSON</button><span class="msg" id="json-msg"></span></div>
-  </details>
-
-
-  <details class="raw">
-    <summary>دليل المواصفات — كل حقل بيعمل إيه</summary>
-    <div class="doc">
-      <p><b>meta</b> — <code>title</code> اسم الريل، <code>fps</code> 30، <code>w/h</code> 1080×1920، <code>duration</code> المدة بالثواني (بتتحسب من المشاهد).</p>
-      <p><b>theme</b> — <code>bg</code> الخلفية، <code>ink</code> لون الكلام، <code>accent</code> لون التمييز، <code>display/text</code> الخطوط.</p>
-      <p><b>motion</b> — <code>mood</code> جريء/نظيف/حماسي، <code>ease</code> منحنى الحركة، <code>inDur/outDur</code> دخول وخروج المشهد بالثواني، <code>stagger</code> تأخير بين عناصر القائمة.</p>
-      <p><b>footage</b> — <code>src</code> upload/none، <code>layout</code> bottom/top/full/circle، <code>zoom</code> نسبة القص 100–180، <code>start</code> ثانية البداية، <code>scope</code> كل المشاهد أو مشاهد الكلام بس.</p>
-      <p><b>scenes[]</b> — <code>t0/t1</code> بداية ونهاية المشهد بالثواني، <code>type</code> hook/line/list/stat/quote/cta، <code>text</code> النص، <code>emphasis</code> كلمات بلون التمييز، <code>bg</code> grid/dots/rays/solid.</p>
-      <p class="hint">لو غيّرت أي رقم في الـ JSON وضغطت «طبّق»، المشاهد بتترتب زمنيًا من أولها، والمدة الكلية بتتحسب من جديد. مفيش عشوائية في المحرّك: نفس الملف = نفس الفيديو.</p>
-    </div>
-  </details>
-
+  <textarea id="spec-json" spellcheck="false" rows="14"></textarea>
   <div class="row">
-    <button class="btn primary" id="spec-to-render">اعرض الريل →</button>
+    <button class="btn ghost" id="apply-json">طبّق</button>
+    <span class="msg" id="json-msg"></span>
   </div>
+  <button class="btn primary big" id="spec-to-render">شوف الريل</button>
 </section>
 
-<!-- ───────────── 4 · الريل ───────────── -->
+<!-- ───────────── 3 · نزّل ───────────── -->
 <section class="panel" id="panel-render">
   <h1>الريل</h1>
+  <p class="lead" id="render-lead">شوفه الأول، وبعدين نزّله.</p>
 
   <div class="stagewrap">
-    <canvas id="stage" width="1080" height="1920" aria-label="معاينة"></canvas>
+    <canvas id="stage" width="1080" height="1920" aria-label="معاينة الريل"></canvas>
   </div>
 
   <div class="transport">
     <button class="btn round" id="play" aria-label="تشغيل">▶</button>
     <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="شريط الزمن">
-    <span class="time"><b id="t-now">0.0</b> / <b id="t-all">0.0</b> ث</span>
+    <span class="time"><b id="t-now">0.0</b> / <b id="t-all">0.0</b></span>
   </div>
 
-  <div class="card">
-    <h2>فيديوك (اختياري)</h2>
-    <p class="hint">ارفع مقطع من موبايلك (سيلفي مثلاً) ويتقصّ في الإطار تحت، والكلام فوق. الفيديو بيتقصّ على مدة الريل.</p>
-    <label class="btn ghost filebtn">اختار فيديو<input type="file" id="footage" accept="video/*" hidden></label>
+  <button class="btn primary big" id="export">نزّل الريل</button>
+  <div class="progress" id="progress" hidden><div class="bar" id="bar"></div></div>
+  <div class="msg" id="export-msg"></div>
+  <div id="export-out"></div>
+
+  <details class="adv" id="foot-box">
+    <summary>عايز وشك في الريل؟</summary>
+    <p class="hint">ارفع مقطع من موبايلك، وهنحطه في إطار تحت الكلام.</p>
+    <label class="btn ghost filebtn wide">اختار فيديو<input type="file" id="footage" accept="video/*" hidden></label>
     <div id="footage-info" class="hint"></div>
     <div class="grid2" id="footage-controls" hidden>
       <label class="field"><span>مكان الفيديو</span>
         <select id="f-layout">
-          <option value="bottom">تحت (الكلام فوق)</option>
-          <option value="top">فوق (الكلام تحت)</option>
-          <option value="full">ملء الشاشة مع تعتيم</option>
+          <option value="bottom">تحت الكلام</option>
+          <option value="top">فوق الكلام</option>
+          <option value="full">ملء الشاشة</option>
           <option value="circle">دايرة صغيرة</option>
         </select>
       </label>
-      <label class="field"><span>حجم / قص</span>
+      <label class="field"><span>حجم الصورة</span>
         <input type="range" id="f-zoom" min="100" max="180" value="115">
       </label>
-      <label class="field"><span>بداية الفيديو (ث)</span><input type="number" id="f-start" value="0" min="0" step="0.1"></label>
-      <label class="field"><span>الفيديو يظهر في</span>
+      <label class="field"><span>يبدأ من ثانية</span><input type="number" id="f-start" value="0" min="0" step="0.1"></label>
+      <label class="field"><span>يظهر في</span>
         <select id="f-scope">
           <option value="all">كل المشاهد</option>
-          <option value="talk">مشاهد الكلام بس</option>
+          <option value="talk">مشاهد الكلام</option>
         </select>
       </label>
     </div>
-  </div>
+  </details>
 
-  <div class="card">
-    <h2>التصدير</h2>
-    <p class="hint" id="export-note">MP4 · 1080×1920 · 30 إطار/ث · H.264 — كله في المتصفح، مفيش رفع لأي سيرفر.</p>
-    <div class="row">
-      <button class="btn primary" id="export">صدّر MP4</button>
-      <button class="btn ghost" id="export-png">صورة PNG</button>
-    </div>
-    <div class="progress" id="progress" hidden><div class="bar" id="bar"></div></div>
-    <div id="export-msg" class="msg"></div>
-    <div id="export-out"></div>
-  </div>
-
-  <div class="card">
-    <h2>إيه اللي شغال وإيه اللي لسه</h2>
-    <ul class="facts" id="facts">
-      <li class="ok">رسم كل إطار بالكود — مفيش سيرفر ولا API مدفوع.</li>
-      <li class="ok">مواصفات JSON ثابتة: نفس الملف = نفس الفيديو.</li>
-      <li class="ok">عربي RTL بخطوط Changa و IBM Plex Sans Arabic.</li>
-      <li class="warn">مفيش صوت في التصدير — الريل بيطلع سايلنت عشان تحطّ عليه الصوت في CapCut.</li>
-      <li class="warn">تصدير الفيديو محتاج Chrome أو Safari حديث (WebCodecs). لو مش موجود بينزل WebM.</li>
-    </ul>
-  </div>
+  <button class="btn ghost wide" id="start-over">ابدأ من الأول</button>
 </section>
 
 </main>
 
 <footer>
-  <p>لقطة — أداة مفتوحة تشتغل في المتصفح. مكتبات: <a href="https://github.com/Vanilagy/mp4-muxer" target="_blank" rel="noopener">mp4-muxer</a> (MIT)، خطوط Google Fonts (OFL).</p>
+  <p>لقطة — بتشتغل جوه المتصفح، مفيش رفع لأي سيرفر. بتستخدم مكتبات مفتوحة المصدر.</p>
 </footer>
 
 <script type="module" src="app.js"></script>
