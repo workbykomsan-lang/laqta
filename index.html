@@ -144,6 +144,29 @@
     <button class="btn ghost" type="button" id="f-reset2">رجّع الفيديو في النص</button>
   </div>
 
+  <div id="silence-box" hidden>
+    <button class="btn ghost wide" type="button" id="cut-silence">✂︎ قص السكتات</button>
+    <div class="grid2" id="silence-opts">
+      <label class="field"><span>أقصر سكتة تتقص</span>
+        <select id="s-min">
+          <option value="0.5">نص ثانية</option>
+          <option value="0.7" selected>٠٫٧ ثانية</option>
+          <option value="1">ثانية</option>
+          <option value="1.5">ثانية ونص</option>
+        </select>
+      </label>
+      <label class="field"><span>أسيب كام قبل وبعد الكلام</span>
+        <select id="s-keep">
+          <option value="0.1">٠٫١ ثانية</option>
+          <option value="0.15" selected>٠٫١٥ ثانية</option>
+          <option value="0.25">٠٫٢٥ ثانية</option>
+        </select>
+      </label>
+    </div>
+    <div class="msg" id="silence-msg"></div>
+    <button class="btn ghost wide" type="button" id="silence-undo" hidden>رجّع الأصل</button>
+  </div>
+
   <div class="transport">
     <button class="btn round" id="play" aria-label="تشغيل">▶</button>
     <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="شريط الزمن">
@@ -152,7 +175,6 @@
 
   <div class="msg" id="voice-note"></div>
   <button class="btn primary big" id="export">نزّل الريل</button>
-  <button class="btn ghost wide" type="button" id="save-frame">احفظ الصورة اللي في المعاينة</button>
   <div class="progress" id="progress" hidden><div class="bar" id="bar"></div></div>
   <div class="msg" id="export-msg"></div>
   <div id="export-out"></div>
