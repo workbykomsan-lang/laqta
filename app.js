@@ -34,7 +34,11 @@ function go(step){
     b.classList.toggle('is-done', b.dataset.step !== shown);
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (step === 'render') { ensureFonts().then(() => drawAt(state.t)); }
+  if (step === 'render') {
+    // عند الثانية صفر مفيش حاجة مرسومة (المشهد بيدخل بحركة)، فنبدأ من أول لحظة فيها صورة
+    if (state.t < 0.35) state.t = 0.35;
+    ensureFonts().then(() => drawAt(state.t));
+  }
 }
 document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
   if (!state.spec && b.dataset.step !== 'script') { $('script-msg').textContent = 'اكتب كلامك الأول، وبعدها تقدر تعدّل وتنزّل.'; $('script').focus(); return; }
