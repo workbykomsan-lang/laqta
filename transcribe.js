@@ -3,6 +3,9 @@
 export const MAX_SECONDS = 150;      // أقصى طول فيديو نقبله
 export const CHUNK_SECONDS = 45;     // كل طلب تفريغ بياخد 45 ثانية صوت
 
+/* بنسجّل أي مسار نجح، عشان نقدر نقوله للعميل وللتشخيص */
+export const trace = { path: '' };
+
 /* الملف ← Float32 أحادي عند 16kHz */
 export async function audioFromFile(file, onProgress, onStage){
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -13,6 +16,7 @@ export async function audioFromFile(file, onProgress, onStage){
   const big = file.size > 45 * 1048576;
   if (!big) {
     try {
+      trace.path = 'decode';
       const ab = await file.arrayBuffer();
       buf = await Promise.race([
         ac.decodeAudioData(ab.slice(0)),
@@ -20,12 +24,78 @@ export async function audioFromFile(file, onProgress, onStage){
       ]);
     } catch (e) { buf = null; }
   }
-  if (!buf) buf = await captureRealtime(file, ac, onProgress, onStage);
+  // المسار ٢: نسجّل الصوت من عنصر الفيديو بـ MediaRecorder (بيفك بصيغة الجهاز نفسه)
+  if (!buf) {
+    try {
+      trace.path = 'recorder';
+      const rec = await captureWithRecorder(file, onStage);
+      if (rec && rec.length) buf = rec; else trace.path = '';
+    } catch (e) { buf = null; }
+  }
+  // المسار ٣: نسمعه بالزمن الحقيقي عبر WebAudio
+  if (!buf) { trace.path = 'realtime'; buf = await captureRealtime(file, ac, onProgress, onStage); }
   if (!buf || !buf.length) throw new Error('مش لاقي صوت في الفيديو ده. جرّب مقطع تاني فيه كلام واضح.');
   if (buf.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل، جرّب مقطع أقصر من دقيقتين ونص');
   const mono = toMono16k(buf);
   try { ac.close(); } catch (e) {}
   return mono;
+}
+
+/* المسار ٢: MediaRecorder بياخد مسار الصوت من الفيديو اللي بيتشغّل،
+   وبيفك بصيغة الجهاز (بيدعم أكتر من WebAudio في الموبايلات). */
+async function captureWithRecorder(file, onStage){
+  if (typeof MediaRecorder === 'undefined') return null;
+  const url = URL.createObjectURL(file);
+  const v = document.createElement('video');
+  v.src = url; v.playsInline = true; v.preload = 'auto'; v.muted = false;
+  v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0.01';
+  document.body.appendChild(v);
+  let rec = null;
+  try {
+    if (onStage) onStage('load');
+    await new Promise((res, rej) => {
+      let done = false;
+      const finish = (fn, arg) => { if (!done) { done = true; clearTimeout(t); fn(arg); } };
+      v.onloadedmetadata = () => finish(res);
+      v.onerror = () => finish(rej, new Error('مش قادر أفتح الفيديو'));
+      const t = setTimeout(() => finish(rej, new Error('الملف واخد وقت طويل')), 60000);
+    });
+    if (!isFinite(v.duration) || !v.duration) return null;
+    const stream = (v.captureStream ? v.captureStream() : (v.mozCaptureStream ? v.mozCaptureStream() : null));
+    if (!stream) return null;
+    const at = stream.getAudioTracks()[0];
+    if (!at) return null;
+    const only = new MediaStream([at]);
+    const mimes = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+    const mime = mimes.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } });
+    if (!mime) return null;
+    const chunks = [];
+    rec = new MediaRecorder(only, { mimeType: mime, audioBitsPerSecond: 96000 });
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(r => { rec.onstop = r; });
+    rec.start(250);
+    if (onStage) onStage('listen', v.duration);
+    await v.play();
+    await Promise.race([
+      new Promise(res => { v.onended = res; }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('وقفنا التسجيل')), (v.duration + 25) * 1000)),
+    ]).catch(() => {});
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    await stopped;
+    if (!chunks.length) return null;
+    const blob = new Blob(chunks, { type: mime });
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ac2 = new AC();
+    const ab = await blob.arrayBuffer();
+    const buf = await ac2.decodeAudioData(ab);
+    try { ac2.close(); } catch (e) {}
+    return buf;
+  } finally {
+    try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    try { v.pause(); } catch (e) {}
+    try { v.remove(); } catch (e) {}
+    URL.revokeObjectURL(url);
+  }
 }
 
 /* لو المتصفح مش عارف يفك الملف مباشرة: نسمعه بالزمن الحقيقي وناخد الصوت.
