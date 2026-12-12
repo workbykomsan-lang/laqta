@@ -53,13 +53,14 @@
   <div class="field">
     <span>شكل الريل</span>
     <div class="chips" id="mood-chips">
-      <button class="chip is-on" data-mood="bold">جريء</button>
-      <button class="chip" data-mood="clean">هادي</button>
-      <button class="chip" data-mood="punch">حماسي</button>
+      <button class="chip is-on" data-mood="bold" aria-pressed="true">جريء</button>
+      <button class="chip" data-mood="clean" aria-pressed="false">هادي</button>
+      <button class="chip" data-mood="punch" aria-pressed="false">حماسي</button>
     </div>
     <small>جريء = خط كبير وقصّ سريع · هادي = مسافات وحركة ناعمة · حماسي = حركة كتير</small>
   </div>
 
+  <div class="msg err" id="script-msg"></div>
   <button class="btn primary big" id="to-chat">اعمل الريل</button>
   <button class="btn ghost wide" id="demo">شوف مثال جاهز</button>
 
