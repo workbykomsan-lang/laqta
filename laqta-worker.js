@@ -1,20 +1,64 @@
 /* laqta-worker.js — وسيط Cloudflare Worker بين الموقع والموديل.
-   المفتاح هنا بس (سر في الـ Worker). الموقع بيبعت توكن العميل، والـ Worker يتحقق منه
-   ويستدعي Gemini ويرجّع spec JSON. مفيش مفتاح في الصفحة ولا في الريبو.
+ المفتاح هنا بس (سر في الـ Worker). الموقع بيبعت معرّف جهاز عشوائي في هيدر
+ x-laqta-device (أو في ?d= كخطة بديلة)، والـ Worker يعدّ الطلبات لكل جهاز ولكل الموقع
+ ويستدعي Gemini ويرجّع spec JSON. مفيش مفتاح في الصفحة ولا في الريبو.
 
-   النشر: Workers & Pages ← Create Worker ← الصق الملف ده.
-   Secrets/Variables:
-     GEMINI_KEY     (Secret)  مفتاح Gemini
-     TOKENS         (Text)    {"ahmed":"lq_xxx","customer2":"lq_yyy"} أو "lq_xxx,lq_yyy"
-     DAILY_CAP      (Text)    أقصى طلب لكل توكن في اليوم (افتراضي 40)
-     ALLOWED_ORIGIN (Text)    https://workbykomsan-lang.github.io
-     MODEL          (Text)    gemini-3.5-flash-lite
-   KV (اختياري لكن مفضل): اربط namespace باسم USAGE لتخزين العدّاد.
+ المتغيرات على الـ Worker:
+ GEMINI_KEY (Secret) مفتاح Gemini
+ DAILY_CAP (Text) أقصى عدد طلبات لكل الموقع في اليوم (افتراضي 200)
+ DEVICE_CAP (Text) أقصى عدد طلبات لكل جهاز في اليوم (افتراضي 5)
+ ALLOWED_DEVICES (Text) معرّفات أجهزة مفصولة بفواصل بتتخطى حد الجهاز (جهاز صاحب الموقع)
+ ALLOWED_ORIGIN (Text) https://workbykomsan-lang.github.io
+ MODEL (Text) gemini-3.5-flash-lite
+ ADMIN_TOKEN (Secret، اختياري) بيفتح /api/usage?token=... لعرض العدّادات
+ KV مطلوب: namespace باسم USAGE لتخزين العدّادات.
 */
 
 const DEFAULT_ORIGIN = 'https://workbykomsan-lang.github.io';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
-const DEFAULT_CAP = 40;
+const DEFAULT_SITE_CAP = 200;
+const DEFAULT_DEVICE_CAP = 5;
+
+function cors(origin, allowed){
+ const ok = origin && (origin === allowed || /^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin));
+ return {
+ 'Access-Control-Allow-Origin': ok ? origin : allowed,
+ 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+ 'Access-Control-Allow-Headers': 'content-type, x-laqta-device',
+ 'Access-Control-Max-Age': '86400',
+ 'Vary': 'Origin',
+ };
+}
+
+// معرّف الجهاز: الهيدر الأول، وبعده ?d= (الموقع بيجرّبها لو الـ preflight اترفض)
+function deviceOf(req, url){
+ const h = (req.headers.get('x-laqta-device') || '').trim();
+ if (h) return h;
+ return (url.searchParams.get('d') || '').trim();
+}
+
+function allowedDevices(env){
+ return String(env.ALLOWED_DEVICES || '').split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function dayKey(){ return new Date().toISOString().slice(0, 10); }
+
+async function getCount(env, key){
+ if (!env.USAGE) return 0;
+ const v = await env.USAGE.get(key);
+ return v ? Number(v) : 0;
+}
+
+async function bumpCount(env, key){
+ if (!env.USAGE) return null;
+ const n = (await getCount(env, key)) + 1;
+ await env.USAGE.put(key, String(n), { expirationTtl: 60 * 60 * 24 * 40 });
+ return n;
+}
+
+async function readJSON(req){
+ try { return await req.json(); } catch (e) { return null; }
+}
 
 const CONTRACT = `المخطط (spec) — JSON واحد بس، من غير أي شرح قبله أو بعده:
 {
@@ -59,138 +103,114 @@ ${String(script).trim()}
 رجّع JSON بس.`;
 }
 
-function cors(origin, allowed){
-  const ok = origin && (origin === allowed || /^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin));
-  return {
-    'Access-Control-Allow-Origin': ok ? origin : allowed,
-    'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'content-type, x-laqta-token',
-    'Access-Control-Max-Age': '86400',
-    'Vary': 'Origin',
-  };
-}
-
-function tokensOf(env){
-  const raw = (env.TOKENS || '').trim();
-  if (!raw) return [];
-  if (raw.startsWith('{')) {
-    try {
-      const o = JSON.parse(raw);
-      return Object.entries(o).map(([name, token]) => ({ name, token: String(token) }));
-    } catch (e) { return []; }
-  }
-  return raw.split(/[,\s]+/).filter(Boolean).map((token, i) => ({ name: 'user' + (i + 1), token }));
-}
-
-function dayKey(){ return new Date().toISOString().slice(0, 10); }
-
-async function getCount(env, token){
-  if (!env.USAGE) return 0;
-  const v = await env.USAGE.get('c:' + token + ':' + dayKey());
-  return v ? Number(v) : 0;
-}
-async function bumpCount(env, token){
-  if (!env.USAGE) return null;
-  const k = 'c:' + token + ':' + dayKey();
-  const n = (await getCount(env, token)) + 1;
-  await env.USAGE.put(k, String(n), { expirationTtl: 60 * 60 * 24 * 40 });
-  return n;
-}
-
-async function readJSON(req){
-  try { return await req.json(); } catch (e) { return null; }
-}
-
 export default {
-  async fetch(req, env){
-    const url = new URL(req.url);
-    const origin = req.headers.get('origin') || '';
-    const allowed = env.ALLOWED_ORIGIN || DEFAULT_ORIGIN;
-    const H = { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin, allowed) };
+ async fetch(req, env){
+ const url = new URL(req.url);
+ const origin = req.headers.get('origin') || '';
+ const allowed = env.ALLOWED_ORIGIN || DEFAULT_ORIGIN;
+ const H = { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin, allowed) };
+ const siteCap = Number(env.DAILY_CAP || DEFAULT_SITE_CAP);
+ const deviceCap = Number(env.DEVICE_CAP || DEFAULT_DEVICE_CAP);
+ const model = env.MODEL || DEFAULT_MODEL;
 
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
+ if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
 
-    if (url.pathname === '/' || url.pathname === '/health') {
-      return new Response(JSON.stringify({ ok: true, service: 'laqta-proxy', model: env.MODEL || DEFAULT_MODEL }), { status: 200, headers: H });
-    }
+ if (url.pathname === '/' || url.pathname === '/health') {
+ return new Response(JSON.stringify({ ok: true, service: 'laqta-proxy', model, device_cap: deviceCap, site_cap: siteCap }), { status: 200, headers: H });
+ }
 
-    if (url.pathname !== '/api/spec' && url.pathname !== '/api/usage') {
-      return new Response(JSON.stringify({ error: 'مسار غير معروف' }), { status: 404, headers: H });
-    }
+ // لوحة العدّادات: محتاجة ADMIN_TOKEN (هيدر x-admin-token أو ?token=)
+ if (url.pathname === '/api/usage') {
+ const admin = String(env.ADMIN_TOKEN || '');
+ const given = req.headers.get('x-admin-token') || url.searchParams.get('token') || '';
+ if (!admin || given !== admin) return new Response(JSON.stringify({ error: 'محتاج توكن أدمن' }), { status: 401, headers: H });
+ const day = dayKey();
+ const siteUsed = await getCount(env, 'g:' + day);
+ const devices = [];
+ if (env.USAGE) {
+ const list = await env.USAGE.list({ prefix: 'd:', limit: 1000 });
+ for (const k of list.keys) {
+ if (!k.name.endsWith(':' + day)) continue;
+ const id = k.name.slice(2, k.name.length - (day.length + 1));
+ const v = await env.USAGE.get(k.name);
+ devices.push({ id, used: Number(v) || 0 });
+ }
+ }
+ devices.sort((a, b) => b.used - a.used);
+ return new Response(JSON.stringify({ day, site: { used: siteUsed, cap: siteCap }, device_cap: deviceCap, allowed: allowedDevices(env).length, devices: devices.slice(0, 50) }), { status: 200, headers: H });
+ }
 
-    // لوحة الاستخدام
-    if (url.pathname === '/api/usage') {
-      if (!env.ADMIN_TOKEN || req.headers.get('x-admin-token') !== env.ADMIN_TOKEN) {
-        return new Response(JSON.stringify({ error: 'محتاج توكن أدمن' }), { status: 401, headers: H });
-      }
-      const out = [];
-      for (const t of tokensOf(env)) {
-        out.push({ name: t.name, used_today: await getCount(env, t.token), cap: Number(env.DAILY_CAP || DEFAULT_CAP) });
-      }
-      return new Response(JSON.stringify({ day: dayKey(), tokens: out }), { status: 200, headers: H });
-    }
+ if (url.pathname !== '/api/spec') {
+ return new Response(JSON.stringify({ error: 'مسار غير معروف' }), { status: 404, headers: H });
+ }
 
-    if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'استخدم POST' }), { status: 405, headers: H });
+ if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'استخدم POST' }), { status: 405, headers: H });
 
-    const token = (req.headers.get('x-laqta-token') || '').trim();
-    if (!token) return new Response(JSON.stringify({ error: 'مفيش توكن. اكتب توكن الوصول في الإعدادات.' }), { status: 401, headers: H });
-    const known = tokensOf(env).some(t => t.token === token);
-    if (!known) return new Response(JSON.stringify({ error: 'التوكن غير معروف أو متوقف' }), { status: 403, headers: H });
+ const device = deviceOf(req, url);
+ if (!device) return new Response(JSON.stringify({ error: 'مفيش معرّف جهاز. افتح الصفحة من المتصفح تاني وجرّب.' }), { status: 400, headers: H });
+ if (!/^[A-Za-z0-9._-]{8,128}$/.test(device)) return new Response(JSON.stringify({ error: 'معرّف الجهاز مش صالح.' }), { status: 400, headers: H });
 
-    const cap = Number(env.DAILY_CAP || DEFAULT_CAP);
-    const used = await getCount(env, token);
-    if (cap > 0 && used >= cap) {
-      return new Response(JSON.stringify({ error: 'وصلت الحد اليومي (' + cap + ' طلب). جرّب بكرة أو كلّم صاحب الموقع.', used, cap }), { status: 429, headers: H });
-    }
+ const day = dayKey();
+ const siteUsed = await getCount(env, 'g:' + day);
+ if (siteCap > 0 && siteUsed >= siteCap) {
+ return new Response(JSON.stringify({ error: 'الموقع وصل حده اليومي (' + siteCap + ' طلب). جرّب بكرة.', used: siteUsed, cap: siteCap }), { status: 429, headers: H });
+ }
 
-    const body = await readJSON(req);
-    const script = body && typeof body.script === 'string' ? body.script.trim() : '';
-    if (!script) return new Response(JSON.stringify({ error: 'السكريبت فاضي' }), { status: 400, headers: H });
-    if (script.length > 8000) return new Response(JSON.stringify({ error: 'السكريبت طويل جدًا (أقصى 8000 حرف)' }), { status: 400, headers: H });
-    if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
+ const exempt = allowedDevices(env).includes(device);
+ const devKey = 'd:' + device + ':' + day;
+ const devUsed = await getCount(env, devKey);
+ if (!exempt && deviceCap > 0 && devUsed >= deviceCap) {
+ return new Response(JSON.stringify({ error: 'وصلت حدك اليومي (' + deviceCap + ' طلبات). جرّب بكرة.', used: devUsed, cap: deviceCap }), { status: 429, headers: H });
+ }
 
-    const model = env.MODEL || DEFAULT_MODEL;
-    const prompt = buildPrompt(script, body.mood, body.pace);
+ const body = await readJSON(req);
+ const script = body && typeof body.script === 'string' ? body.script.trim() : '';
+ if (!script) return new Response(JSON.stringify({ error: 'السكريبت فاضي' }), { status: 400, headers: H });
+ if (script.length > 8000) return new Response(JSON.stringify({ error: 'السكريبت طويل جدًا (أقصى 8000 حرف)' }), { status: 400, headers: H });
+ if (!env.GEMINI_KEY) return new Response(JSON.stringify({ error: 'المفتاح مش مضبوط على السيرفر' }), { status: 500, headers: H });
 
-    let data = null, status = 500, errText = '';
-    try {
-      const r = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.65, responseMimeType: 'application/json', maxOutputTokens: 4096 },
-          }),
-        }
-      );
-      status = r.status;
-      data = await r.json().catch(() => null);
-    } catch (e) {
-      return new Response(JSON.stringify({ error: 'مش قادر أوصل للموديل: ' + (e && e.message ? e.message : 'خطأ شبكة') }), { status: 502, headers: H });
-    }
+ const prompt = buildPrompt(script, body.mood, body.pace);
 
-    if (status !== 200) {
-      const msg = data && data.error && data.error.message ? data.error.message : ('HTTP ' + status);
-      return new Response(JSON.stringify({ error: 'الموديل رفض الطلب: ' + msg }), { status: 502, headers: H });
-    }
+ let data = null, status = 500;
+ try {
+ const r = await fetch(
+ 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+ {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+ body: JSON.stringify({
+ contents: [{ role: 'user', parts: [{ text: prompt }] }],
+ generationConfig: { temperature: 0.65, responseMimeType: 'application/json', maxOutputTokens: 4096 },
+ }),
+ }
+ );
+ status = r.status;
+ data = await r.json().catch(() => null);
+ } catch (e) {
+ return new Response(JSON.stringify({ error: 'مش قادر أوصل للموديل: ' + (e && e.message ? e.message : 'خطأ شبكة') }), { status: 502, headers: H });
+ }
 
-    const cand = data && data.candidates && data.candidates[0];
-    const parts = cand && cand.content && cand.content.parts;
-    let text = Array.isArray(parts) ? parts.map(p => p.text || '').join('') : '';
-    text = String(text).replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-    const a = text.indexOf('{'), b = text.lastIndexOf('}');
-    if (a === -1 || b <= a) {
-      const why = (data && data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || 'رد فاضي';
-      return new Response(JSON.stringify({ error: 'رد الموديل مش JSON (' + why + ')' }), { status: 502, headers: H });
-    }
+ if (status !== 200) {
+ const msg = data && data.error && data.error.message ? data.error.message : ('HTTP ' + status);
+ return new Response(JSON.stringify({ error: 'الموديل رفض الطلب: ' + msg }), { status: 502, headers: H });
+ }
 
-    let spec;
-    try { spec = JSON.parse(text.slice(a, b + 1)); }
-    catch (e) { return new Response(JSON.stringify({ error: 'رد الموديل مش JSON صالح' }), { status: 502, headers: H }); }
+ const cand = data && data.candidates && data.candidates[0];
+ const parts = cand && cand.content && cand.content.parts;
+ let text = Array.isArray(parts) ? parts.map(p => p.text || '').join('') : '';
+ text = String(text).replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+ const a = text.indexOf('{'), b = text.lastIndexOf('}');
+ if (a === -1 || b <= a) {
+ const why = (data && data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || 'رد فاضي';
+ return new Response(JSON.stringify({ error: 'رد الموديل مش JSON (' + why + ')' }), { status: 502, headers: H });
+ }
 
-    const after = await bumpCount(env, token);
-    return new Response(JSON.stringify({ spec, provider: 'gemini', model, used: after, cap }), { status: 200, headers: H });
-  },
+ let spec;
+ try { spec = JSON.parse(text.slice(a, b + 1)); }
+ catch (e) { return new Response(JSON.stringify({ error: 'رد الموديل مش JSON صالح' }), { status: 502, headers: H }); }
+
+ const afterDev = await bumpCount(env, devKey);
+ const afterSite = await bumpCount(env, 'g:' + day);
+ return new Response(JSON.stringify({ spec, provider: 'gemini', model, used: afterDev, cap: exempt ? 0 : deviceCap, site_used: afterSite, site_cap: siteCap }), { status: 200, headers: H });
+ },
 };
