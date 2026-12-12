@@ -76,29 +76,56 @@ export async function exportVideo(spec, assets, hooks = {}){
     const step = 1e6 / fps;
     const v = assets.video;
     const off = Math.max(0, Number(spec.footage.start) || 0);
-    try { v.pause(); v.currentTime = off; } catch (e) {}
-    await new Promise(r => setTimeout(r, 150));
-    try { await v.play(); } catch (e) {}
+    try { v.pause(); } catch (e) {}
 
-    let emitted = 0;
-    const t0 = performance.now();
+    /* بنشغّل الفيديو وناخد زمن كل إطار من ساعته هو.
+       الصوت مقصوص من نفس الملف على [off, off+duration]، فالإطار اللي محتواه
+       عند off+t بيتكتب بزمن t — يعني الصورة والصوت من نفس الساعة بالظبط،
+       وأي تهنيج في التشغيل بيبان كوقفة صورة مش كانزياح صوت. */
+    const dur = Math.max(0.2, Number(spec.meta.duration) || 0);
+    try { v.currentTime = off; } catch (e) {}
+    await new Promise(r => setTimeout(r, 140));
+    let emitted = 0, lastT = -1;
     try {
+      await v.play();
+      let frameMeta = null, lastTick = performance.now(), finished = false;
+      // حرس: لو الفيديو وقف أو خلص من غير ما يبعت إطار، منعلّقش التصدير
+      const guard = setInterval(() => {
+        if (finished) { clearInterval(guard); return; }
+        if (performance.now() - lastTick > 400) { lastTick = performance.now(); try { tick(); } catch (e) {} }
+      }, 250);
       await new Promise((resolve, reject) => {
+        const done = (fn) => (arg) => { finished = true; clearInterval(guard); fn(arg); };
+        resolve = done(resolve); reject = done(reject);
         const tick = () => {
+          lastTick = performance.now();
           if (hooks.shouldStop && hooks.shouldStop()) return reject(new Error('اتوقف التصدير'));
           if (getErr()) return reject(getErr());
-          const el = (performance.now() - t0) / 1000;
-          const want = Math.min(total, Math.floor(el * fps) + 1);
-          while (emitted < want) {
-            drawFrame(ctx, spec, emitted / fps, assets);
-            const frame = new VideoFrame(canvas, { timestamp: Math.round(emitted * step), duration: Math.round(step) });
+          // mediaTime هو زمن الإطار المعروض فعلاً (أدق من currentTime اللي بيسبقه بإطار)
+          const raw = (frameMeta && typeof frameMeta.mediaTime === 'number') ? frameMeta.mediaTime : (v.currentTime || 0);
+          const t = Math.min(dur - 0.001, Math.max(0, raw - off));
+          if (t > lastT + 0.001 || emitted === 0) {
+            drawFrame(ctx, spec, t, assets);
+            const frame = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(step) });
             enc.encode(frame, { keyFrame: emitted % (fps * 2) === 0 });
             frame.close();
-            emitted++;
+            lastT = t; emitted++;
+            onProgress(Math.min(1, t / dur), `تسجيل ${t.toFixed(1)} من ${dur.toFixed(1)} ث`);
           }
-          onProgress(Math.min(1, el / spec.meta.duration), `تسجيل ${emitted}/${total}`);
-          if (emitted >= total) return resolve();
-          setTimeout(tick, Math.max(4, 1000 / fps - 4));
+          if (t >= dur - 0.02 || v.ended) {
+            // إطار أخير عند نهاية الريل بالظبط
+            if (lastT < dur - 0.02) {
+              drawFrame(ctx, spec, dur - 0.001, assets);
+              const f2 = new VideoFrame(canvas, { timestamp: Math.round((dur - 0.001) * 1e6), duration: Math.round(step) });
+              enc.encode(f2, { keyFrame: false }); f2.close(); emitted++;
+            }
+            return resolve();
+          }
+          if (typeof v.requestVideoFrameCallback === 'function') {
+            v.requestVideoFrameCallback((now, meta) => { frameMeta = meta; tick(); });
+          } else {
+            requestAnimationFrame(tick);
+          }
         };
         tick();
       });
