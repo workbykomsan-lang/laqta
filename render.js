@@ -297,7 +297,16 @@ export function drawFrame(ctx, spec, t, assets = {}){
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
 
-  const scene = spec.scenes.find(s => t >= s.t0 && t < s.t1) || spec.scenes[spec.scenes.length - 1];
+  const scenes = Array.isArray(spec.scenes) ? spec.scenes : [];
+  if (!scenes.length) {
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = th.ink; ctx.font = '700 64px "IBM Plex Sans Arabic", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
+    ctx.fillText('مفيش مشاهد في المواصفات', W / 2, H / 2);
+    ctx.restore();
+    return;
+  }
+  const scene = scenes.find(s => t >= s.t0 && t < s.t1) || scenes[scenes.length - 1];
   const kind = scene ? scene.bg : 'solid';
   bg(ctx, kind, th, t);
 
