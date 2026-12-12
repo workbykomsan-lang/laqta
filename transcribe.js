@@ -3,7 +3,7 @@
 export const MAX_SECONDS = 120;
 
 /* الملف ← Float32 أحادي عند 16kHz */
-export async function audioFromFile(file, onProgress){
+export async function audioFromFile(file, onProgress, onStage){
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) throw new Error('المتصفح ده مش بيدعم قراءة الصوت');
   const ac = new AC();
@@ -19,7 +19,7 @@ export async function audioFromFile(file, onProgress){
       ]);
     } catch (e) { buf = null; }
   }
-  if (!buf) buf = await captureRealtime(file, ac, onProgress);
+  if (!buf) buf = await captureRealtime(file, ac, onProgress, onStage);
   if (!buf || !buf.length) throw new Error('مش لاقي صوت في الفيديو ده. جرّب مقطع تاني فيه كلام واضح.');
   if (buf.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل، جرّب مقطع أقصر من دقيقتين');
   const mono = toMono16k(buf);
@@ -27,43 +27,61 @@ export async function audioFromFile(file, onProgress){
   return mono;
 }
 
-/* لو المتصفح مش عارف يفك الملف مباشرة: نسمعه بالزمن الحقيقي وناخد الصوت */
-async function captureRealtime(file, ac, onProgress){
+/* لو المتصفح مش عارف يفك الملف مباشرة: نسمعه بالزمن الحقيقي وناخد الصوت.
+   الموبايلات بطيئة في تحميل فيديو الكاميرا، فالانتظار هنا طويل ومتناسب مع طول المقطع. */
+async function captureRealtime(file, ac, onProgress, onStage){
   const url = URL.createObjectURL(file);
   const v = document.createElement('video');
-  v.src = url; v.playsInline = true; v.preload = 'auto'; v.muted = false; v.volume = 0;
+  v.src = url; v.playsInline = true; v.preload = 'auto'; v.muted = false;
   try {
+    if (onStage) onStage('load');
     await new Promise((res, rej) => {
-      v.onloadedmetadata = res;
-      v.onerror = () => rej(new Error('صيغة الفيديو مش مدعومة في المتصفح ده'));
-      setTimeout(() => rej(new Error('الفيديو واخد وقت طويل في التحميل')), 20000);
+      let done = false;
+      const finish = (fn, arg) => { if (!done) { done = true; clearInterval(tick); fn(arg); } };
+      v.onloadedmetadata = () => finish(res);
+      v.onerror = () => finish(rej, new Error('المتصفح مش قادر يقرا الفيديو ده. جرّب صيغة MP4، أو صوّر مقطع أقصر.'));
+      let waited = 0;
+      const tick = setInterval(() => {
+        waited += 1;
+        if (onProgress) onProgress(0, 'load', waited);
+        if (waited >= 90) finish(rej, new Error('الملف واخد وقت طويل في التحميل ومقدرناش نقراه. جرّب مقطع أصغر أو صيغة MP4.'));
+      }, 1000);
     });
-    if (!isFinite(v.duration) || v.duration === 0) throw new Error('مش قادر أقرا مدة الفيديو ده. جرّب صيغة MP4.');
+
+    if (!isFinite(v.duration) || !v.duration) throw new Error('مش قادر أقرا مدة الفيديو ده. جرّب صيغة MP4.');
     if (v.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل (' + Math.round(v.duration) + ' ثانية). جرّب مقطع أقصر من دقيقتين.');
+    if (onStage) onStage('listen', v.duration);
+
     const src = ac.createMediaElementSource(v);
     const sp = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     sp.onaudioprocess = e => {
       chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      if (onProgress) onProgress(Math.min(1, (v.currentTime || 0) / Math.max(0.1, v.duration || 1)));
+      if (onProgress) onProgress(Math.min(1, (v.currentTime || 0) / Math.max(0.1, v.duration || 1)), 'listen');
     };
     const mute = ac.createGain();
     mute.gain.value = 0;
     src.connect(sp); sp.connect(mute); mute.connect(ac.destination);
     try { await ac.resume(); } catch (e) {}
     await v.play();
-    // لو التشغيل مامشيش (بيحصل على iOS لو مفيش لمسة)، منسيبش الوعد معلق
+
+    const ceiling = (v.duration + 20) * 1000;
     await Promise.race([
       new Promise(res => { v.onended = res; }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('مش قادر أشغّل الفيديو ده. جرّب مقطع تاني أو صيغة MP4.')), Math.min(90000, Math.max(15000, ((v.duration || 30) + 15) * 1000)))),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('وقفنا السمع بعد ' + Math.round(ceiling / 1000) + ' ثانية. جرّب مقطع أقصر أو صيغة MP4.')), ceiling)),
     ]);
     sp.disconnect(); src.disconnect();
+
     let n = 0;
     for (const c of chunks) n += c.length;
-    if (!n) return null;
+    if (!n) throw new Error('الفيديو ده مفيهوش مسار صوت. صوّر مقطع فيه كلام.');
     const out = new Float32Array(n);
     let off = 0;
     for (const c of chunks) { out.set(c, off); off += c.length; }
+    // لو الصوت كله ساكت تقريبًا، يبقى مفيش كلام يتسمع
+    let peak = 0;
+    for (let i = 0; i < out.length; i += 97) { const a = Math.abs(out[i]); if (a > peak) peak = a; }
+    if (peak < 0.01) throw new Error('الصوت في الفيديو ده ضعيف أو ساكت. اتكلم أقرب للموبايل وجرّب تاني.');
     const ab = ac.createBuffer(1, n, ac.sampleRate);
     ab.copyToChannel(out, 0);
     return ab;
