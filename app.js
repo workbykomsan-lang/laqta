@@ -1346,36 +1346,54 @@ if (coverBtn) coverBtn.addEventListener('click', async () => {
       g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, hexA(bgc, 1));
       c.fillStyle = g; c.fillRect(0, ch * 0.3, cw, ch * 0.36);
     }
-    // شريط لون + العنوان
-    c.fillStyle = acc; c.fillRect(64, ch * 0.63, 140, 10);
+    /* العنوان هو البطل: بلوك وسط الإطار، كبير، والأصفر بيبني التركيب مش بيزوقه.
+       الغلاف: شريط أصفر رفيع فوق، العنوان في وسط الإطار، سطر صغير تحته. */
+    const MARGIN = 88, maxW = cw - MARGIN * 2;
     const title = (state.spec.meta && state.spec.meta.title) || (state.spec.scenes[0] && state.spec.scenes[0].text) || 'ريل جديد';
-    const MARGIN = 72, maxW = cw - MARGIN * 2;
-    c.direction = 'rtl'; c.textAlign = 'right'; c.textBaseline = 'top';
-    // بنلف العنوان على سطور وبنصغّره لحد ما يدخل جوّه الغلاف — مفيش قص عند الحرف
+    c.direction = 'rtl';
     const words = String(title).split(/\s+/).filter(Boolean);
     const layoutTitle = () => {
-      for (let size = 96; size >= 46; size -= 2) {
+      for (let size = 148; size >= 56; size -= 4) {
         c.font = '800 ' + size + 'px Changa, sans-serif';
         const out = []; let line = '';
         for (const w of words) {
-          const tryLine = line ? line + ' ' + w : w;
-          if (c.measureText(tryLine).width > maxW && line) { out.push(line); line = w; }
-          else line = tryLine;
+          const t2 = line ? line + ' ' + w : w;
+          if (c.measureText(t2).width > maxW && line) { out.push(line); line = w; } else line = t2;
         }
         if (line) out.push(line);
-        if (out.length <= 3) return { size, lines: out };
+        if (out.length <= 4) return { size, lines: out };
       }
-      return { size: 46, lines: [words.slice(0, 8).join(' ')] };
+      return { size: 64, lines: [words.slice(0, 8).join(' ')] };
     };
-    const L = layoutTitle();
+    const panelTop = ch * 0.52;
+    const areaTop = panelTop + 78, areaH = ch - areaTop - 150;
+    // بنختار أكبر حجم يدخل كله جوّه اللوحة — العنوان بيملك الإطار من غير ما يطلع بره
+    let L = null;
+    for (let size = 148; size >= 54; size -= 4) {
+      c.font = '800 ' + size + 'px Changa, sans-serif';
+      const out = []; let line = '';
+      for (const w of words) {
+        const t2 = line ? line + ' ' + w : w;
+        if (c.measureText(t2).width > maxW && line) { out.push(line); line = w; } else line = t2;
+      }
+      if (line) out.push(line);
+      if (out.length <= 3 && out.length * size * 1.12 <= areaH) { L = { size, lines: out }; break; }
+    }
+    if (!L) L = { size: 54, lines: [words.slice(0, 7).join(' ')] };
+    /* لوحة لون صلبة تحت الصورة: النص عليها دايمًا مقروء، والتركيب واضح */
+    c.fillStyle = bgc; c.fillRect(0, panelTop, cw, ch - panelTop);
+    c.fillStyle = acc; c.fillRect(0, panelTop, cw, 14);
+    const lh = L.size * 1.12;
+    const blockH = L.lines.length * lh;
+    const topY = areaTop + Math.max(0, (areaH - blockH) / 2);
+    c.textAlign = 'center'; c.textBaseline = 'top';
     c.font = '800 ' + L.size + 'px Changa, sans-serif';
     c.fillStyle = ink;
-    let ty = ch * 0.63 + 44;
-    for (const line of L.lines) { c.fillText(line, cw - MARGIN, ty); ty += L.size * 1.12; }
-    // سطر صغير مختلف عن العنوان: دعوة بسيطة، مش تكرار
-    c.fillStyle = hexA(ink, .7);
-    c.font = '600 32px "IBM Plex Sans Arabic", sans-serif';
-    c.fillText('ريل جاهز للنشر', cw - MARGIN, ty + 10);
+    L.lines.forEach((line, i) => c.fillText(line, cw / 2, topY + i * lh));
+    // سطر صغير بلون الأكسنت تحت البلوك
+    c.font = '600 36px "IBM Plex Sans Arabic", sans-serif';
+    c.fillStyle = acc;
+    c.fillText('ريل جاهز للنشر', cw / 2, ch - 92);
     const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
     if (!blob) throw new Error('مش قادر أعمل الصورة.');
     const url = URL.createObjectURL(blob);
