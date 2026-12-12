@@ -1,6 +1,7 @@
 /* transcribe.js — نسمع الفيديو جوه المتصفح ونطلع منه صوت جاهز للإرسال. */
 
-export const MAX_SECONDS = 120;
+export const MAX_SECONDS = 150;      // أقصى طول فيديو نقبله
+export const CHUNK_SECONDS = 45;     // كل طلب تفريغ بياخد 45 ثانية صوت
 
 /* الملف ← Float32 أحادي عند 16kHz */
 export async function audioFromFile(file, onProgress, onStage){
@@ -21,7 +22,7 @@ export async function audioFromFile(file, onProgress, onStage){
   }
   if (!buf) buf = await captureRealtime(file, ac, onProgress, onStage);
   if (!buf || !buf.length) throw new Error('مش لاقي صوت في الفيديو ده. جرّب مقطع تاني فيه كلام واضح.');
-  if (buf.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل، جرّب مقطع أقصر من دقيقتين');
+  if (buf.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل، جرّب مقطع أقصر من دقيقتين ونص');
   const mono = toMono16k(buf);
   try { ac.close(); } catch (e) {}
   return mono;
@@ -49,7 +50,7 @@ async function captureRealtime(file, ac, onProgress, onStage){
     });
 
     if (!isFinite(v.duration) || !v.duration) throw new Error('مش قادر أقرا مدة الفيديو ده. جرّب صيغة MP4.');
-    if (v.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل (' + Math.round(v.duration) + ' ثانية). جرّب مقطع أقصر من دقيقتين.');
+    if (v.duration > MAX_SECONDS + 0.5) throw new Error('الفيديو طويل (' + Math.round(v.duration) + ' ثانية). جرّب مقطع أقصر من دقيقتين ونص.');
     if (onStage) onStage('listen', v.duration);
 
     const src = ac.createMediaElementSource(v);
