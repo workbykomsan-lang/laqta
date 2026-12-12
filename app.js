@@ -1,14 +1,14 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122500';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612123200';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612123300';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122500';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122500';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122500';
 import { probeAudio, describeAudio } from './probe.js?v=202612122500';
 import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122500';
 import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122500';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612123200';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612123300';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122500';
 
 const $ = id => document.getElementById(id);
