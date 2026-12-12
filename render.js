@@ -289,8 +289,11 @@ function drawScene(ctx, sc, spec, t, assets){
     const f1 = fit(ctx, cut.head, sc.emphasis, { w: box.w - 60, h: box.h * (cut.rest ? .5 : .7) }, { maxSize: 92, minSize: 44, weight: 700, family: FONTS.display, lineH: 1.24 });
     textBottom = drawLines(ctx, f1, W / 2, cy - (cut.rest ? 60 : 0), th.ink, th.accent);
     if (cut.rest) {
-      const f2 = fit(ctx, cut.rest, [], { w: box.w * .92, h: box.h * .22 }, { maxSize: 44, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.35 });
-      textBottom = drawLines(ctx, f2, W / 2, textBottom + 46, hexA(th.ink, .74), th.accent);
+      const rw = cut.rest.trim().split(/\s+/).filter(Boolean);
+      if (rw.length <= 8) {
+        const f2 = fit(ctx, cut.rest, [], { w: box.w * .92, h: 70 }, { maxSize: 42, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.3 });
+        if (f2.lines.length === 1) textBottom = drawLines(ctx, f2, W / 2, textBottom + 44, hexA(th.ink, .74), th.accent);
+      }
     }
     // زر تحت النص
     const by = cy + (f1.lines.length * f1.size * 1.3) / 2 + 90;
@@ -340,8 +343,12 @@ function drawScene(ctx, sc, spec, t, assets){
     textBottom = drawLines(ctx, f1, W / 2, headCy, th.ink, th.accent);
     ctx.restore();
     if (rest) {
-      const f2 = fit(ctx, rest, [], { w: box.w * 0.94, h: box.h * 0.3 }, { maxSize: 46, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.35 });
-      textBottom = drawLines(ctx, f2, W / 2, textBottom + 52, hexA(th.ink, .74), th.accent);
+      // سطر واحد بس، وبحد أقصى 8 كلمات، وإلا منعرضهوش خالص
+      const rw = rest.trim().split(/\s+/).filter(Boolean);
+      if (rw.length <= 8) {
+        const f2 = fit(ctx, rest, [], { w: box.w * 0.94, h: 70 }, { maxSize: 44, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.3 });
+        if (f2.lines.length === 1) textBottom = drawLines(ctx, f2, W / 2, textBottom + 48, hexA(th.ink, .74), th.accent);
+      }
     }
   }
 
