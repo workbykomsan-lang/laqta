@@ -436,6 +436,10 @@ $('export').addEventListener('click', async () => {
 
     let audio = null;
     if (voiceOn && voiceOn.checked && state.spec) {
+      while (state.voiceBusy) {
+        $('export-msg').textContent = 'بستنى الصوت يخلص…';
+        await new Promise(r => setTimeout(r, 400));
+      }
       if (!state.voice || state.voiceStale) {
         $('export-msg').textContent = 'بجهّز الصوت…';
         const ok = await makeVoice(true);
