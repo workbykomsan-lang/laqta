@@ -21,9 +21,10 @@ const state = {
 const panels = { script: 'panel-script', chat: 'panel-chat', spec: 'panel-spec', render: 'panel-render' };
 function go(step){
   Object.entries(panels).forEach(([k, id]) => $(id).classList.toggle('is-on', k === step));
+  const shown = step === 'spec' ? 'chat' : step;
   document.querySelectorAll('.step').forEach(b => {
-    b.classList.toggle('is-on', b.dataset.step === step);
-    b.classList.toggle('is-done', b.dataset.step !== step);
+    b.classList.toggle('is-on', b.dataset.step === shown);
+    b.classList.toggle('is-done', b.dataset.step !== shown);
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (step === 'render') { ensureFonts().then(() => drawAt(state.t)); }
@@ -40,8 +41,11 @@ function estDur(){
   $('script-dur').textContent = Math.max(0, Math.round(n / state.pace * 10) / 10);
 }
 $('script').addEventListener('input', estDur);
-$('pace').addEventListener('change', e => { state.pace = Number(e.target.value); estDur(); });
-$('mood').addEventListener('change', e => { state.mood = e.target.value; });
+document.querySelectorAll('#mood-chips .chip').forEach(c => c.addEventListener('click', () => {
+  document.querySelectorAll('#mood-chips .chip').forEach(x => x.classList.remove('is-on'));
+  c.classList.add('is-on');
+  state.mood = c.dataset.mood;
+}));
 
 $('demo').addEventListener('click', () => {
   $('script').value =
@@ -66,21 +70,21 @@ async function analyze(text, opts = {}){
   const useModel = cfg.token && cfg.token.length >= 6;
 
   if (useModel) {
-    const b = bubble('بقرا السكريبت بالذكاء الاصطناعي…');
+    const b = bubble('بقرا كلامك…');
     b.dataset.pending = '1';
     try {
       const res = await analyzeWithModel(text, { pace: state.pace, mood: state.mood });
       b.remove();
       state.spec = res.spec;
       renderSpec();
-      bubble('الـ AI قرا السكريبت وقسّمه ' + res.spec.scenes.length + ' مشاهد على ' + Math.round(res.spec.meta.duration) + ' ثانية (' + res.provider + ' · ' + res.model + (res.cap ? ' · ' + res.used + '/' + res.cap + ' النهارده' : '') + ').');
-      bubble('المشاهد بقت بفهمه للكلام مش بقاعدة عدّ الكلمات. عدّل براحتك أو قول لي.');
+      bubble('قسّمت كلامك ' + res.spec.scenes.length + ' مشاهد، والريل حوالي ' + Math.round(res.spec.meta.duration) + ' ثانية.' + (res.cap ? ' (استخدمت ' + res.used + ' من ' + res.cap + ' النهارده)' : ''));
+      bubble('تحب أغيّر إيه؟');
       chips(['جريء', 'نظيف', 'حماسي', 'خلي اللون برتقالي', 'شوف المواصفات']);
       return;
     } catch (e) {
       b.remove();
-      bubble('التحليل بالـ AI ما اشتغلش: ' + (e && e.message ? e.message : e));
-      bubble('رجعت للمحلّل الثابت (قواعد، بدون AI) عشان متقفش. راجع التوكن في الإعدادات لو المشكلة فيه.');
+      bubble('مشكلة في كود الدخول: ' + (e && e.message ? e.message : e));
+      bubble('كملت بالطريقة العادية، الريل هيطلع زي ما هو.');
     }
   }
 
@@ -122,9 +126,8 @@ function chips(list){
 function startChat(text, clear = true){
   if (clear) $('chat').innerHTML = '';
   const s = summarize(state.spec);
-  bubble(`قريت السكريبت. طلعت ${s.scenes} مشاهد، المدة حوالي ${Math.round(s.duration)} ثانية، ${s.size} و${s.fps} إطار/ث.`);
-  bubble('عملت أول نسخة من المواصفات: كل مشهد له مدة، نوع، خلفية، وكلمات مميزة بلون. المزاج اللي اخترته: ' + ({ bold: 'جريء', clean: 'نظيف', punch: 'حماسي' })[state.spec.motion.mood] + '.');
-  bubble('تحب أظبط إيه؟');
+  bubble(`قسّمت كلامك ${s.scenes} مشاهد، والريل حوالي ${Math.round(s.duration)} ثانية.`);
+  bubble('جهزت أول نسخة. تحب أغيّر إيه؟');
   chips(['جريء', 'نظيف', 'حماسي', 'خلي اللون برتقالي', 'المدة 20 ثانية', 'خلفية سودة']);
   state.asked.mood = true;
 }
@@ -133,7 +136,7 @@ function send(text){
   if (!state.spec) return;
   bubble(text, 'u');
   const res = applyCommand(state.spec, text, { pace: state.pace });
-  if (res.repace) { state.pace = res.repace; $('pace').value = String(res.repace); estDur(); bubble(res.reply); return; }
+  if (res.repace) { state.pace = res.repace; estDur(); bubble(res.reply); return; }
   if (res.rebuilt) {
     // سكريبت جديد كامل
     try {
@@ -156,7 +159,7 @@ $('chat-form').addEventListener('submit', e => {
   $('chat-input').value = '';
   send(v);
 });
-$('chat-to-spec').addEventListener('click', () => { renderSpec(); go('spec'); });
+$('chat-to-render').addEventListener('click', () => { renderSpec(); go('render'); });
 
 /* ───────── مواصفات ───────── */
 const TYPES = { hook: 'هوك', line: 'سطر', list: 'قائمة', stat: 'رقم', quote: 'اقتباس', cta: 'CTA' };
@@ -191,11 +194,6 @@ function renderSpec(){
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-$('copy-spec').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($('spec-json').value); $('json-msg').textContent = 'اتنسخ ✓'; }
-  catch (e) { $('json-msg').textContent = 'مش قادر أنسخ — اختار النص وانسخه يدوي'; }
-  setTimeout(() => $('json-msg').textContent = '', 2500);
-});
 $('dl-spec').addEventListener('click', () => download(new Blob([JSON.stringify(state.spec, null, 2)], { type: 'application/json' }), 'spec.json'));
 $('load-spec').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
@@ -214,6 +212,10 @@ function applyJSON(txt){
   renderSpec(); drawAt(0);
 }
 $('spec-to-render').addEventListener('click', () => go('render'));
+const openSpec = $('open-spec');
+if (openSpec) openSpec.addEventListener('click', () => { renderSpec(); go('spec'); });
+const startOver = $('start-over');
+if (startOver) startOver.addEventListener('click', () => { stop(); go('script'); });
 
 /* ───────── معاينة ───────── */
 const stage = $('stage');
@@ -297,13 +299,13 @@ function syncSettingsUI(){
   $('token').value = cfg.token;
   $('endpoint').value = cfg.endpoint || DEFAULT_ENDPOINT;
   const on = cfg.token && cfg.token.length >= 6;
-  $('key-msg').textContent = on ? 'التوكن محفوظ على الجهاز — التحليل بالـ AI شغّال' : 'من غير توكن — المحلّل الثابت شغّال';
+  $('key-msg').textContent = on ? 'الكود محفوظ على موبايلك ✓' : '';
   $('key-msg').className = 'msg';
 }
 $('save-key').addEventListener('click', () => {
   const token = $('token').value.trim();
   const endpoint = $('endpoint').value.trim() || DEFAULT_ENDPOINT;
-  if (token.length < 6) { $('key-msg').textContent = 'التوكن قصير أو فاضي'; $('key-msg').className = 'msg err'; return; }
+  if (token.length < 6) { $('key-msg').textContent = 'الكود قصير أو فاضي'; $('key-msg').className = 'msg err'; return; }
   saveConfig({ token, endpoint });
   syncSettingsUI();
 });
@@ -315,12 +317,12 @@ $('clear-key').addEventListener('click', () => {
 });
 $('test-key').addEventListener('click', async () => {
   const cfg = getConfig();
-  if (!cfg.token) { $('key-msg').textContent = 'احفظ التوكن الأول'; $('key-msg').className = 'msg err'; return; }
+  if (!cfg.token) { $('key-msg').textContent = 'احفظ الكود الأول'; $('key-msg').className = 'msg err'; return; }
   $('key-msg').className = 'msg';
-  $('key-msg').textContent = 'بختبر الاتصال…';
+  $('key-msg').textContent = 'بختبر الكود…';
   try {
     const r = await testConnection();
-    $('key-msg').textContent = 'الخدمة شغّالة' + (r.model ? ' (' + r.model + ')' : '');
+    $('key-msg').textContent = 'الكود شغّال ✓';
   } catch (e) {
     $('key-msg').textContent = e.message;
     $('key-msg').className = 'msg err';
@@ -330,7 +332,7 @@ $('model-again').addEventListener('click', () => {
   if (!state.spec) return toastChat('اكتب السكريبت الأول');
   const text = $('script').value.trim();
   if (!hasToken()) {
-    bubble('مفيش توكن محفوظ. افتح «توكن الوصول» في خطوة السكريبت وحط التوكن بتاعك، وبعدها اضغط الزرار ده تاني.');
+    bubble('مفيش كود دخول محفوظ. افتح «عندك كود دخول؟» في أول صفحة.');
     return;
   }
   analyze(text);
@@ -355,7 +357,7 @@ $('export').addEventListener('click', async () => {
   btn.disabled = true;
   $('progress').hidden = false;
   $('export-msg').className = 'msg';
-  $('export-msg').textContent = 'بصدّر… سيب الصفحة مفتوحة.';
+  $('export-msg').textContent = 'بنجهّز الريل… سيب الصفحة مفتوحة.';
   $('export-out').innerHTML = '';
   try {
     await ensureFonts();
@@ -370,16 +372,16 @@ $('export').addEventListener('click', async () => {
     download(res.blob, name);
     const mb = (res.blob.size / 1048576).toFixed(1);
     $('export-msg').className = 'msg';
-    $('export-msg').textContent = `جاهز: ${name} — ${res.frames} إطار، ${mb} ميجا، ${res.blob.type || res.ext}.`;
+    $('export-msg').textContent = `الريل جاهز (${mb} ميجا). لو مش نزل لوحده، اضغط الزرار تحت.`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(res.blob);
     a.download = name;
-    a.textContent = '⬇ نزّل تاني';
+    a.textContent = '⬇ نزّل الريل تاني';
     a.className = 'btn primary';
     $('export-out').appendChild(a);
   } catch (e) {
     $('export-msg').className = 'msg err';
-    $('export-msg').textContent = 'التصدير وقف: ' + (e && e.message ? e.message : e);
+    $('export-msg').textContent = 'التحميل وقف: ' + (e && e.message ? e.message : e);
   } finally {
     state.busy = false;
     btn.disabled = false;
@@ -389,12 +391,7 @@ $('export').addEventListener('click', async () => {
   }
 });
 
-$('export-png').addEventListener('click', async () => {
-  if (!state.spec) return;
-  await ensureFonts();
-  const blob = await exportPNG(state.spec, state.t, { video: state.video });
-  download(blob, 'laqta-frame.png');
-});
+
 
 /* ───────── إقلاع ───────── */
 (async function boot(){
@@ -402,11 +399,8 @@ $('export-png').addEventListener('click', async () => {
   fontsReady = true;
   estDur();
   syncSettingsUI();
-  const wc = supportsWebCodecs();
-  const note = $('export-note');
-  if (!wc) {
-    note.textContent = 'المتصفح ده مش بيدعم WebCodecs — التصدير هينزل WebM بجودة أقل. افتح الصفحة في Chrome أو Safari حديث لـ MP4 حقيقي.';
-    note.style.color = '#FEC700';
+  if (!supportsWebCodecs() && $('render-lead')) {
+    $('render-lead').textContent = 'متصفحك قديم شوية، هينزّل الملف بصيغة WebM. افتح الصفحة في Chrome أو Safari حديث لملف MP4.';
   }
   // مثال جاهز في أول تحميل
   if (!state.spec && !$('script').value) { /* المستخدم يكتب */ }
