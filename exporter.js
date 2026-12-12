@@ -35,19 +35,25 @@ function makeCanvas(){
   return { canvas: c, ctx: c.getContext('2d', { alpha: false }) };
 }
 
-function makeEncoder(cfg, fps){
-  const muxer = new Muxer({
+function makeEncoder(cfg, fps, audio){
+  const opts = {
     target: new ArrayBufferTarget(),
     video: { codec: 'avc', width: W, height: H, frameRate: fps },
     fastStart: 'in-memory',
-  });
+  };
+  if (audio) opts.audio = { codec: audio.codec, sampleRate: audio.sampleRate, numberOfChannels: audio.numberOfChannels || 1 };
+  const muxer = new Muxer(opts);
   let err = null;
   const enc = new VideoEncoder({
     output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch (e) { err = e; } },
     error: e => { err = e; },
   });
   enc.configure(cfg);
-  return { enc, muxer, getErr: () => err };
+  const addAudio = () => {
+    if (!audio || !audio.chunks) return;
+    for (const c of audio.chunks) { try { muxer.addAudioChunk(c.chunk, c.meta); } catch (e) { err = e; } }
+  };
+  return { enc, muxer, getErr: () => err, addAudio };
 }
 
 /**
@@ -66,7 +72,7 @@ export async function exportVideo(spec, assets, hooks = {}){
 
   /* ── 1 · WebCodecs + فيديو المستخدم: تسجيل بالزمن الحقيقي ── */
   if (cfg && assets && assets.video) {
-    const { enc, muxer, getErr } = makeEncoder(cfg, fps);
+    const { enc, muxer, getErr, addAudio } = makeEncoder(cfg, fps, assets.audio);
     const step = 1e6 / fps;
     const v = assets.video;
     const off = Math.max(0, Number(spec.footage.start) || 0);
@@ -101,14 +107,16 @@ export async function exportVideo(spec, assets, hooks = {}){
     }
     await enc.flush();
     try { enc.close(); } catch (e) {}
+    addAudio();
+    if (getErr()) throw getErr();
     muxer.finalize();
     onProgress(1, 'خلص');
-    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', frames: emitted };
+    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', frames: emitted, audio: !!(assets && assets.audio) };
   }
 
   /* ── 2 · WebCodecs بدون فيديو: إطار-بإطار حتمي ── */
   if (cfg) {
-    const { enc, muxer, getErr } = makeEncoder(cfg, fps);
+    const { enc, muxer, getErr, addAudio } = makeEncoder(cfg, fps, assets && assets.audio);
     const step = 1e6 / fps;
     for (let i = 0; i < total; i++) {
       if (hooks.shouldStop && hooks.shouldStop()) { try { enc.close(); } catch (e) {} throw new Error('اتوقف التصدير'); }
@@ -125,14 +133,30 @@ export async function exportVideo(spec, assets, hooks = {}){
     }
     await enc.flush();
     try { enc.close(); } catch (e) {}
+    addAudio();
+    if (getErr()) throw getErr();
     muxer.finalize();
     onProgress(1, 'خلص');
-    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', frames: total };
+    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), ext: 'mp4', frames: total, audio: !!(assets && assets.audio) };
   }
 
   /* ── 3 · احتياطي: MediaRecorder ── */
   if (typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم تصدير الفيديو');
   const stream = canvas.captureStream(fps);
+  let audioCtx = null, audioSrc = null;
+  if (assets && assets.audioPcm && assets.audioPcm.length) {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const abuf = audioCtx.createBuffer(1, assets.audioPcm.length, assets.audioSampleRate || 24000);
+      abuf.copyToChannel(assets.audioPcm, 0);
+      audioSrc = audioCtx.createBufferSource();
+      audioSrc.buffer = abuf;
+      const dest = audioCtx.createMediaStreamDestination();
+      audioSrc.connect(dest);
+      const track = dest.stream.getAudioTracks()[0];
+      if (track) stream.addTrack(track);
+    } catch (e) { audioCtx = null; }
+  }
   const types = ['video/mp4;codecs=avc1.42E028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const mime = types.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate });
@@ -140,6 +164,7 @@ export async function exportVideo(spec, assets, hooks = {}){
   rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   const stopped = new Promise(r => { rec.onstop = r; });
   rec.start(200);
+  if (audioCtx && audioSrc) { try { await audioCtx.resume(); audioSrc.start(); } catch (e) {} }
 
   const dur = spec.meta.duration;
   const t0 = performance.now();
@@ -156,6 +181,7 @@ export async function exportVideo(spec, assets, hooks = {}){
   });
   rec.stop();
   await stopped;
+  if (audioCtx) { try { await audioCtx.close(); } catch (e) {} }
   if (assets && assets.video) { try { assets.video.pause(); } catch (e) {} }
   const outMime = rec.mimeType || mime || 'video/webm';
   onProgress(1, 'خلص');
