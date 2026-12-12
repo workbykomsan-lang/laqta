@@ -1,14 +1,14 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js';
-import { drawFrame, ensureFonts, W, H } from './render.js';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js';
-import { probeAudio, describeAudio } from './probe.js';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122044';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612122044';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122044';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122044';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122044';
+import { probeAudio, describeAudio } from './probe.js?v=202612122044';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122044';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612122044';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122044';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -53,7 +53,7 @@ function go(step){
   if (step === 'render') {
     // عند الثانية صفر مفيش حاجة مرسومة (المشهد بيدخل بحركة)، فنبدأ من أول لحظة فيها صورة
     if (state.t < 0.35) state.t = 0.35;
-    ensureFonts().then(() => { renderTemplates(); drawAt(state.t); });
+    ensureFonts().then(() => { renderTemplates(); seekPreviewTo(state.t); drawAt(state.t); });
   }
 }
 document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
@@ -123,6 +123,8 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   try {
     const loaded = await loadFootage(f, URL.createObjectURL(f), 0);
     decodeClipAudio(f).then(r => { if (r && r.buf) { state.clipAudio = r; } }).catch(() => {});
+    // نعرض الإطار اللي عند بداية المعاينة، مش أول إطار في الملف
+    if (loaded && loaded.ok) { state.t = Math.max(state.t, 0.35); seekPreviewTo(state.t); }
     if (!loaded || !loaded.ok) throw new Error('الفيديو ده مش مقروء في المتصفح. جرّب MP4 (H.264).');
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
     const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; }, p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; });
@@ -556,6 +558,7 @@ function renderTemplates(){
       applyTheme();
       strip.querySelectorAll('.tpl').forEach(x => x.classList.toggle('is-on', x.dataset.theme === id));
       renderSpec();
+      seekPreviewTo(state.t);
       drawAt(state.t);
       saveLast();
     });
@@ -919,7 +922,8 @@ function loadFootage(f, url, depth){
 $('footage').addEventListener('change', e => {
   const f = e.target.files[0];
   if (!f) return;
-  loadFootage(f, URL.createObjectURL(f), 0);
+  loadFootage(f, URL.createObjectURL(f), 0).then(r => { if (r && r.ok) { seekPreviewTo(state.t); } });
+  decodeClipAudio(f).then(r => { if (r && r.buf) state.clipAudio = r; }).catch(() => {});
 });
 
 ['f-layout', 'f-zoom', 'f-start', 'f-scope'].forEach(id => {
@@ -982,6 +986,10 @@ function seekPreviewTo(t){
       state.video.currentTime = w.srcStart + Math.min(w.srcEnd - w.srcStart, Math.max(0, t - w.outStart));
     } else {
       state.video.currentTime = (Number(state.spec.footage.start) || 0) + t;
+    }
+    // بنعيد الرسم بعد ما المتصفح يعرض الإطار الجديد فعلاً (مش قبلها)
+    if (typeof state.video.requestVideoFrameCallback === 'function') {
+      state.video.requestVideoFrameCallback(() => { drawAt(state.t); });
     }
   } catch (e) {}
 }
