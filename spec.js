@@ -61,7 +61,17 @@ export function segment(text){
       out.push(p);
     }
   }
-  return out.length ? out : [];
+  // أي مقطع طويل يتكسّر لمقاطع قصيرة (7 كلمات) عشان المشهد ميبقاش بلوك واحد
+  const short = [];
+  for (const p of out) {
+    const w = words(p);
+    if (w.length <= 11) { short.push(p); continue; }
+    for (let i = 0; i < w.length; i += 7) {
+      const chunk = w.slice(i, i + 7).join(' ').trim();
+      if (chunk) short.push(chunk);
+    }
+  }
+  return short.length ? short : [];
 }
 
 function detectType(sentence, index, total, wc){
@@ -119,7 +129,7 @@ export function parseScript(text, opts = {}){
   const scenes = sentences.map((s, i) => {
     const wc = words(s).length;
     const type = detectType(s, i, sentences.length, wc);
-    const hold = Math.max(1.25, wc / pace) + (type === 'hook' ? 0.35 : 0.15);
+    const hold = Math.min(6, Math.max(2, wc / pace + (type === 'hook' ? 0.35 : 0.15)));
     const t0 = +t.toFixed(3);
     const t1 = +(t + hold).toFixed(3);
     t = t1 + 0.02;
@@ -324,7 +334,38 @@ export function normalize(spec){
       visual: sc.visual !== undefined ? sc.visual : (pickVisual(sc.text) || null),
     };
   });
+  // مشهد طويل يتقسّم لمشاهد قصيرة، وكل واحد ياخد جزء من الزمن بنسبة كلامه
+  const expanded = [];
+  for (const sc of s.scenes) {
+    const w = words(sc.text);
+    if (w.length <= 11) { expanded.push(sc); continue; }
+    const dur = Math.max(0.6, sc.t1 - sc.t0);
+    const size = 7;
+    const parts = [];
+    for (let i = 0; i < w.length; i += size) parts.push(w.slice(i, i + size).join(' '));
+    const totalW = parts.reduce((a, p) => a + words(p).length, 0) || 1;
+    let acc = sc.t0;
+    parts.forEach((pt, i) => {
+      const share = dur * (words(pt).length / totalW);
+      const isLast = i === parts.length - 1;
+      expanded.push({
+        ...sc,
+        id: sc.id + '_' + (i + 1),
+        text: pt,
+        t0: +acc.toFixed(3),
+        t1: +((isLast ? sc.t1 : acc + share)).toFixed(3),
+        type: i === 0 ? sc.type : 'line',
+        kicker: i === 0 ? sc.kicker : '',
+        emphasis: [],
+        visual: undefined,
+      });
+      acc += share;
+    });
+  }
+  s.scenes = expanded.map(sc => ({ ...sc, visual: sc.visual !== undefined ? sc.visual : (pickVisual(sc.text) || null) }));
+  s.meta.duration = +(Math.max(0, s.scenes.length ? s.scenes[s.scenes.length - 1].t1 : 0)).toFixed(3);
   s.meta.duration = +(Math.max(0, t - 0.02)).toFixed(3);
+  s.meta.duration = +(Math.max(0, s.scenes.length ? s.scenes[s.scenes.length - 1].t1 : 0)).toFixed(3);
   if (!s.meta.title) s.meta.title = (s.scenes[0] && s.scenes[0].text || 'ريل').slice(0, 48);
   return s;
 }
