@@ -493,6 +493,43 @@ export default {
  }), { status: 200, headers: H });
  }
 
+ /* ── صورة الغلاف: Workers AI (حصة مجانية يومية) — لو خلصت، العميل بيرجع للغلاف المرسوم ── */
+ if (url.pathname === '/api/cover') {
+   if (req.method !== 'POST') return new Response(JSON.stringify({ ok: false, reason: 'method' }), { status: 405, headers: H });
+   const dev = deviceOf(req, url);
+   const day = dayKey();
+   const capC = Number(env.COVER_DEVICE_CAP || 3);
+   const siteCapC = Number(env.COVER_SITE_CAP || 120);
+   const dKey = 'cv:' + day + ':' + dev;
+   const sKey = 'cv:' + day + ':site';
+   const used = await getCount(env, dKey);
+   const siteUsed = await getCount(env, sKey);
+   if (used >= capC || siteUsed >= siteCapC) {
+     return new Response(JSON.stringify({ ok: false, reason: 'quota', used, site_used: siteUsed }), { status: 200, headers: H });
+   }
+   if (!env.AI) {
+     return new Response(JSON.stringify({ ok: false, reason: 'no_ai' }), { status: 200, headers: H });
+   }
+   let body = {};
+   try { body = await req.json(); } catch (e) {}
+   const topic = String(body.topic || body.prompt || '').slice(0, 240).trim();
+   if (!topic) return new Response(JSON.stringify({ ok: false, reason: 'empty' }), { status: 200, headers: H });
+   // برومبت ثابت الأسلوب: خلفية سينمائية من غير وشوش ومن غير كتابة
+   const prompt = 'vertical social media reel cover background, cinematic, bold graphic design, no text, no letters, no faces, high contrast, ' + topic;
+   try {
+     const out = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 4 });
+     const b64 = out && (out.image || (out.result && out.result.image));
+     if (!b64) return new Response(JSON.stringify({ ok: false, reason: 'empty_result' }), { status: 200, headers: H });
+     await bumpCount(env, dKey);
+     await bumpCount(env, sKey);
+     return new Response(JSON.stringify({ ok: true, image: 'data:image/png;base64,' + b64, used: used + 1, cap: capC }), { status: 200, headers: H });
+   } catch (e) {
+     const msg = String(e && e.message || e || '');
+     const quota = /quota|exceed|limit|capacity|neurons/i.test(msg);
+     return new Response(JSON.stringify({ ok: false, reason: quota ? 'quota' : 'error', detail: msg.slice(0, 120) }), { status: 200, headers: H });
+   }
+ }
+
  if (url.pathname !== '/api/spec') {
  return new Response(JSON.stringify({ error: 'مسار غير معروف' }), { status: 404, headers: H });
  }
