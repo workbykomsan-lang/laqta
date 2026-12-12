@@ -5,6 +5,7 @@ import { drawFrame, ensureFonts, W, H } from './render.js';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip } from './transcribe.js';
+import { probeAudio, describeAudio } from './probe.js';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js';
 
 const $ = id => document.getElementById(id);
@@ -114,6 +115,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   if (mb > 220) { if (msg) { msg.className = 'msg err'; msg.textContent = 'الفيديو كبير (' + Math.round(mb) + ' ميجا). جرّب مقطع أقصر.'; } return; }
   // نحطه كأساس للريل (من غير مواصفات مؤقتة — المواصفات بتيجي من كلامه)
   state.transcribing = true;
+  state.clipFile = f;
   go('render');
   const box = $('foot-box'); if (box) box.open = true;
   try {
@@ -142,13 +144,27 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     state.transcribing = false;
   } catch (err) {
     state.transcribing = false;
-    if (msg) { msg.className = 'msg err'; msg.textContent = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.'; }
+    const why = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
+    const pr = await audioProbeLine(f);
+    if (msg) {
+      msg.className = 'msg err';
+      msg.textContent = why + (pr.line ? ' — الصوت اللي في الملف: ' + pr.line + '.' : '');
+    }
   } finally {
     if (prog) prog.hidden = true;
     if (bar) bar.style.width = '0';
   }
 });
 
+
+/* بنقرا رأس الملف نفسه عشان نقول للعميل صيغة الصوت بالظبط لما نفشل */
+async function audioProbeLine(file){
+  try {
+    const ab = await file.arrayBuffer();
+    const info = probeAudio(ab);
+    return { info, line: describeAudio(info) };
+  } catch (e) { return { info: null, line: '' }; }
+}
 
 /* تفريغ صوت الفيديو (بنفس التقسيم لأجزاء) — مستخدم في القسمين */
 async function transcribeClip(file, sayRaw, onBar){
@@ -236,6 +252,7 @@ if (vidIn) vidIn.addEventListener('change', async e => {
     return;
   }
 
+  state.clipFile = f;
   const msg = $('vid-msg'), prog = $('vid-prog'), bar = $('vid-bar');
   if (prog) { prog.hidden = false; if (bar) bar.style.width = '0'; }
 
@@ -270,7 +287,8 @@ if (vidIn) vidIn.addEventListener('change', async e => {
   } catch (err) {
     stage = '';
     const m = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
-    vidSay(m, 'err');
+    const pr = await audioProbeLine(f);
+    vidSay(m + (pr.line ? ' — الصوت اللي في الملف: ' + pr.line + '.' : ''), 'err');
   } finally {
     clearTimeout(watch);
     if (prog) prog.hidden = true;
@@ -602,7 +620,9 @@ function drawAt(t){
   state.t = tt;
   drawFrame(sctx, state.spec, tt, { video: state.video });
   $('t-now').textContent = tt.toFixed(1);
-  $('scrub').value = String(Math.round(tt * 1000));
+  // شريط الزمن نسبة من طول الريل (كان بيقيس أول ثانية بس)
+  const dur = Math.max(0.001, state.spec.meta.duration || 0);
+  $('scrub').value = String(Math.round((tt / dur) * 1000));
 }
 
 let raf = 0, t0 = 0;
@@ -612,7 +632,13 @@ function play(){
   state.playing = true;
   $('play').textContent = '❚❚';
   t0 = performance.now() - state.t * 1000;
-  if (state.video) { try { state.video.currentTime = (Number(state.spec.footage.start) || 0); state.video.play(); } catch (e) {} }
+  if (state.video) {
+    try {
+      state.video.muted = false; state.video.volume = 1;
+      state.video.currentTime = (Number(state.spec.footage.start) || 0);
+      state.video.play();
+    } catch (e) {}
+  }
   const loop = () => {
     if (!state.playing) return;
     let t = (performance.now() - t0) / 1000;
@@ -708,7 +734,7 @@ $('play').addEventListener('click', play);
 $('scrub').addEventListener('input', e => {
   stop();
   if (!state.spec) return;
-  const t = Number(e.target.value) / 1000;
+  const t = (Number(e.target.value) / 1000) * Math.max(0.001, state.spec.meta.duration || 0);
   if (state.video) { try { state.video.currentTime = (Number(state.spec.footage.start) || 0) + t; } catch (err) {} }
   drawAt(t);
 });
@@ -760,6 +786,8 @@ function loadFootage(f, url, depth){
       await v.play(); await new Promise(r => setTimeout(r, 160)); v.pause();
       v.currentTime = Math.min(0.1, (v.duration || 1) / 2);
     } catch (e) {}
+    // الصوت لازم يبقى مفتوح: العنصر ده هو اللي بيسمّع العميل ريله في المعاينة
+    try { v.muted = false; v.volume = 1; } catch (e) {}
     await new Promise(r => setTimeout(r, 250));
     const ok = videoHasFrame(v);
     state.footageBroken = !ok;
@@ -916,6 +944,12 @@ $('export').addEventListener('click', async () => {
         }
         if (!audio) $('export-msg').textContent = 'مش لاقي صوت في الفيديو ده، الريل هينزل صامت.';
       } catch (e) { audioWhy = 'خطأ في قراءة الصوت: ' + (e && e.message ? e.message : e); }
+      if (!audio && state.clipFile) {
+        try {
+          const pr = await audioProbeLine(state.clipFile);
+          if (pr.line) audioWhy += ' — الصوت اللي في الملف: ' + pr.line;
+        } catch (e) {}
+      }
       state.audioDiag = { uploadMode, why: audioWhy || 'ok', got: !!audio, codec: audio ? audio.codec : null, rate: audio ? audio.sampleRate : null };
     } else if (voiceOn && voiceOn.checked && state.spec) {
       while (state.voiceBusy) {
@@ -944,9 +978,11 @@ $('export').addEventListener('click', async () => {
     const mb = (res.blob.size / 1048576).toFixed(1);
     $('export-msg').className = 'msg';
     const noSound = !res.audio;
+    const oddCodec = !!(audio && audio.codec && audio.codec !== 'aac');
     $('export-msg').className = 'msg' + (noSound && uploadMode ? ' err' : '');
     $('export-msg').textContent = `الريل جاهز (${mb} ميجا)${res.audio ? ' بالصوت' : ''}. لو مش نزل لوحده، اضغط الزرار تحت.`
-      + (noSound && uploadMode ? ' — بس نزل من غير صوت: ' + (audioWhy || 'المتصفح مش قادر يقرا صوت الفيديو ده') + '. جرّب مقطع MP4 (H.264 + AAC).' : '');
+      + (noSound && uploadMode ? ' — بس نزل من غير صوت: ' + (audioWhy || 'المتصفح مش قادر يقرا صوت الفيديو ده') + '. جرّب مقطع MP4 (H.264 + AAC).' : '')
+      + (oddCodec ? ' — الصوت اتسجل بصيغة ' + audio.codec + ' لأن المتصفح ده مش بيدعم AAC. لو الملف مش بيشتغل بصوت على تليفونك، ده السبب.' : '');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(res.blob);
     a.download = name;
