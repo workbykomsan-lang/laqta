@@ -1,7 +1,7 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
 import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122500';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612122500';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612123100';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122500';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122500';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122500';
@@ -800,7 +800,7 @@ function drawAt(t){
   const tt = Math.min(Math.max(0, t), Math.max(0, state.spec.meta.duration - 0.001));
   state.t = tt;
   drawFrame(sctx, state.spec, tt, { video: state.video });
-  $('t-now').textContent = tt.toFixed(1);
+  $('t-now').textContent = (Number(state.spec && state.spec.meta && state.spec.meta.duration) || 0) > 0 ? tt.toFixed(1) : '0.0';
   // شريط الزمن نسبة من طول الريل (كان بيقيس أول ثانية بس)
   const dur = Math.max(0.001, state.spec.meta.duration || 0);
   $('scrub').value = String(Math.round((tt / dur) * 1000));
@@ -927,6 +927,9 @@ $('scrub').addEventListener('input', e => {
   const t = (Number(e.target.value) / 1000) * Math.max(0.001, state.spec.meta.duration || 0);
   seekPreviewTo(t);
   drawAt(t);
+  // الفريم الجديد بيوصل بعد لحظة من القفز، فبنعيد الرسم مرة تانية بعده
+  clearTimeout(state._scrubT);
+  state._scrubT = setTimeout(() => drawAt(t), 220);
 });
 
 /* ───────── فيديو المستخدم ───────── */
