@@ -230,3 +230,8 @@ details.adv .field{margin-top:12px}
 .voicerow .switch input:checked{background:var(--yellow)}
 .voicerow .switch input:checked::after{transform:translateX(-19px);background:#02462E}
 .voicerow .btn{padding:8px 16px;font-size:14px;flex:none}
+
+/* ── بطاقة الفيديو في الشاشة الأولى ── */
+.vidcard{margin:20px 0 8px;padding:16px 18px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.vidcard b{display:block;font-size:16px;margin-bottom:4px}
+.vidcard .hint{margin:0 0 12px}
