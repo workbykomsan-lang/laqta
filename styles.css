@@ -316,3 +316,10 @@ details:not([open]) > *:not(summary){display:none !important}
 .stage-load.is-err{border-color:rgba(255,120,90,.65);background:rgba(40,8,4,.92)}
 .stage-load.is-err .sl-step{color:#FFD9CC}
 .stage-load.is-err .sl-track{display:none}
+
+/* رسالة مهمة لازم تتقرا: كارت فاتح بنص غامق بدل أحمر على أخضر */
+.msg.err{
+  background:rgba(255,244,236,.96);color:#7A1B0B;border:1px solid rgba(255,120,90,.55);
+  border-radius:12px;padding:10px 12px;font-weight:600;line-height:1.5
+}
+#export-silent{opacity:.92}
