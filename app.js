@@ -21,12 +21,24 @@ const state = {
   voiceSegs: null,      // كل مشهد وجملته
   voiceStale: false,
   autoExported: false,
+  footageBroken: false,
   voiceBusy: false,
   specBase: null,       // المواصفات قبل ما نمدّدها على الكلام
 };
 
 /* ───────── تنقّل ───────── */
-const panels = { script: 'panel-script', chat: 'panel-chat', spec: 'panel-spec', render: 'panel-render' };
+const panels = { video: 'panel-video', script: 'panel-script', chat: 'panel-chat', spec: 'panel-spec', render: 'panel-render' };
+
+/* قسمين: تعديل فيديو (الافتراضي) وموشن جرافيك */
+state.section = 'video';
+function setSection(name){
+  state.section = name;
+  document.querySelectorAll('.secbtn').forEach(b => b.classList.toggle('is-on', b.dataset.section === name));
+  const steps = document.getElementById('steps');
+  if (steps) steps.style.display = name === 'video' ? 'none' : '';
+  go(name === 'video' ? 'video' : 'script');
+}
+document.querySelectorAll('.secbtn').forEach(b => b.addEventListener('click', () => setSection(b.dataset.section)));
 function go(step){
   Object.entries(panels).forEach(([k, id]) => $(id).classList.toggle('is-on', k === step));
   const shown = step === 'spec' ? 'chat' : step;
@@ -85,6 +97,40 @@ $('to-chat').addEventListener('click', async () => {
   $('script-msg').textContent = '';
   go('chat');
   await analyze(text);
+});
+
+/* قسم الفيديو: رفع المقطع وعدّله ونزّله */
+const vidIn2 = $('vid-in2');
+if (vidIn2) vidIn2.addEventListener('change', async e => {
+  e.preventDefault();
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const mb = f.size / 1048576;
+  const msg = $('vid2-msg'), fileLine = $('vid2-file'), prog = $('vid2-prog'), bar = $('vid2-bar');
+  if (fileLine) fileLine.textContent = 'الفيديو: ' + (f.name || 'مقطع') + ' — ' + mb.toFixed(1) + ' ميجا';
+  if (msg) { msg.className = 'msg'; msg.textContent = 'بجهّز الفيديو…'; }
+  if (prog) prog.hidden = false;
+  try { vidIn2.value = ''; } catch (e2) {}
+  if (mb > 220) { if (msg) { msg.className = 'msg err'; msg.textContent = 'الفيديو كبير (' + Math.round(mb) + ' ميجا). جرّب مقطع أقصر.'; } return; }
+  // نستخدم نفس مسار التحميل: نحطه كأساس ونكمّل على شاشة التنزيل
+  if (!state.spec) {
+    state.spec = parseScript('ريل من فيديو', { mood: state.mood });
+  }
+  go('render');
+  const box = $('foot-box'); if (box) box.open = true;
+  const inp = $('footage');
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(f);
+    inp.files = dt.files;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+    if (msg) msg.textContent = '';
+  } catch (err) {
+    if (msg) { msg.className = 'msg err'; msg.textContent = 'مش قادر أقرا الفيديو ده. جرّب MP4 (H.264).'; }
+  } finally {
+    if (prog) prog.hidden = true;
+    if (bar) bar.style.width = '0';
+  }
 });
 
 /* فيديو → كلام → ريل. كل خطوة بتقول اللي بيحصل، وأي فشل بيطلع برسالة عربية واضحة. */
@@ -652,9 +698,22 @@ $('footage').addEventListener('change', async e => {
       v.currentTime = Math.min(0.1, (v.duration || 1) / 2);
     } catch (e) {}
     await new Promise(r => setTimeout(r, 250));
-    lockVoiceForUpload(true);
     const ok = videoHasFrame(v);
-    $('footage-info').textContent += ok ? ' — ظاهر ورا الكلام ✓' : ' — المتصفح مش قادر يعرض الفيديو ده، جرّب MP4.';
+    state.footageBroken = !ok;
+    if (ok) {
+      lockVoiceForUpload(true);
+      if (state.spec) state.spec.footage.src = 'upload';
+      $('footage-info').textContent += ' — ظاهر ورا الكلام ✓';
+    } else {
+      // الفيديو مش مقروء (غالبًا HEVC من الآيفون): منسيبش ريل يتنزّل من غيره
+      if (state.spec) state.spec.footage.src = 'none';
+      lockVoiceForUpload(false);
+      $('footage-info').textContent += ' — المتصفح مش قادر يعرض الفيديو ده (غالبًا HEVC من الآيفون). حوّله MP4 (H.264) من إعدادات الكاميرا أو من تطبيق تحويل، أو ارفع مقطع تاني.';
+      if ($('export-msg')) {
+        $('export-msg').className = 'msg err';
+        $('export-msg').textContent = 'الفيديو ده مش مقروء في المتصفح، فمش هينزل في الريل. ارفع مقطع MP4 (H.264).';
+      }
+    }
     drawAt(state.t);
   });
   v.addEventListener('error', () => { $('footage-info').textContent = 'المتصفح مش قادر يقرا الفيديو ده — جرّب MP4 (H.264).'; });
@@ -722,6 +781,12 @@ $('export').addEventListener('click', async () => {
   $('export-out').innerHTML = '';
   try {
     await ensureFonts();
+    if (state.footageBroken) {
+      $('export-msg').className = 'msg err';
+      $('export-msg').textContent = 'الفيديو اللي رفعته مش مقروء في المتصفح ده، فمش هينفع ننزّل ريل بيه. حوّله MP4 (H.264) أو ارفع مقطع تاني.';
+      state.busy = false; btn.disabled = false; $('progress').hidden = true;
+      return;
+    }
     if (state.video && state.spec && state.spec.footage.src === 'upload') {
       if (!videoHasFrame(state.video)) {
         $('export-msg').className = 'msg err';
@@ -809,6 +874,7 @@ $('export').addEventListener('click', async () => {
   if (!supportsWebCodecs() && $('render-lead')) {
     $('render-lead').textContent = 'متصفحك قديم شوية، هينزّل الملف بصيغة WebM. افتح الصفحة في Chrome أو Safari حديث لملف MP4.';
   }
+  setSection('video');
   // مثال جاهز في أول تحميل
   if (!state.spec && !$('script').value) { /* المستخدم يكتب */ }
 })();
