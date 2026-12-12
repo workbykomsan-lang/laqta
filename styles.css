@@ -312,3 +312,7 @@ details:not([open]) > *:not(summary){display:none !important}
   white-space:pre-wrap;direction:rtl;text-align:right;max-height:320px;overflow:auto
 }
 #cover-out img{width:100%;max-width:320px;border-radius:16px;display:block;margin:10px auto}
+
+.stage-load.is-err{border-color:rgba(255,120,90,.65);background:rgba(40,8,4,.92)}
+.stage-load.is-err .sl-step{color:#FFD9CC}
+.stage-load.is-err .sl-track{display:none}
