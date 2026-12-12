@@ -2,7 +2,7 @@
    الصفحة مش شايفا أي مفتاح: بتبعت معرّف جهاز عشوائي بس، والوسيط هو اللي بيكلم الموديل.
    العميل مش بيكتب ولا بيشوف أي حاجة تقنية. */
 
-import { normalize, VERSION } from './spec.js';
+import { normalize, VERSION, normVisual } from './spec.js';
 import { pcmToFloat, wavToFloat } from './voice.js';
 
 /* عنوان الخدمة في ثابت واحد هنا، ومش بيتعرض في أي مكان في الصفحة.
@@ -49,6 +49,8 @@ export function validateSpec(obj){
         ? sc.emphasis.filter(w => typeof w === 'string' && text.includes(w)).slice(0, 3)
         : [],
       kicker: typeof sc.kicker === 'string' ? sc.kicker.slice(0, 12) : '',
+      // لو الموديل رشّح شكل للمشهد بنقبله (اسم مفهوم أو ماركة أو واجهة)
+      visual: normVisual(sc.visual),
     });
   });
   const out = JSON.parse(JSON.stringify(obj));
