@@ -82,6 +82,15 @@ export function drawVisual(ctx, visual, box, theme, progress){
   const cx = box.x + box.w / 2;
   let cy = box.y;
 
+  if (visual.kind === 'concept') {
+    const c = CONCEPTS[visual.id];
+    if (!c) return 0;
+    ctx.save();
+    const hh = c.draw(ctx, box.x, box.y, box.w, box.h, theme, e);
+    ctx.restore();
+    return hh;
+  }
+
   if (visual.kind === 'brand') {
     const b = BRANDS[visual.id];
     const path = ICON_PATHS[visual.id];
@@ -190,4 +199,226 @@ export function drawVisual(ctx, visual, box, theme, progress){
   }
   ctx.restore();
   return H2 + 40;
+}
+
+/* ───────── أشكال بالمعنى: بنختار الشكل من معنى الجملة مش من كلمة واحدة ─────────
+   كل مفهوم له كلمات ومشتقاتها بالعربي، والرسم بيتحرّك مع دخول المشهد. */
+export const CONCEPTS = {
+  money: {
+    label: 'فلوس وفواتير',
+    aliases: /فلوس|مبلغ|جنيه|دولار|سعر|اسعار|خصم|تخفيض|عرض|عروض|فاتوره|فواتير|دفع|ادفع|سعر|ميزانيه|ربح|ايراد|تكلفه|ببلاش|مجانا|رخيص|غالي|عربون|اقساط/,
+    draw(ctx, x, y, w, h, th, e) {
+      const cw = w * 0.62, ch = cw * 0.55;
+      const cx = x + w / 2, cy = y;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.fillStyle = hexA(th.accent, 0.18); roundRect(ctx, cx - cw/2, cy, cw, ch, 18); ctx.fill();
+      ctx.strokeStyle = hexA(th.accent, 0.7); ctx.lineWidth = 4; roundRect(ctx, cx - cw/2, cy, cw, ch, 18); ctx.stroke();
+      ctx.fillStyle = hexA(th.accent, 0.85);
+      ctx.beginPath(); ctx.arc(cx, cy + ch/2, ch*0.22, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = hexA(th.bg, 0.9);
+      ctx.font = `700 ${Math.round(ch*0.26)}px ${th.text || 'sans-serif'}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
+      ctx.fillText('٪', cx, cy + ch/2 + 2);
+      // عملة بتنزل من فوق
+      const t = Math.max(0, Math.min(1, (e - 0.35) / 0.65));
+      ctx.globalAlpha = t;
+      ctx.fillStyle = th.accent;
+      ctx.beginPath(); ctx.arc(cx + cw*0.42, cy - 18 + (1-t)*40, 34, 0, 6.2832); ctx.fill();
+      ctx.restore();
+      return ch + 60;
+    },
+  },
+  growth: {
+    label: 'نمو وأرقام',
+    aliases: /نمو|زياده|زاد|ارتفاع|ارتفع|تحسن|احصائيات|ارقام|مبيعات|ارباح|نسبه|تطور|كبير|اكتر|ضعف|مضاعف/,
+    draw(ctx, x, y, w, h, th, e) {
+      const cw = w * 0.66, ch = cw * 0.5, cx = x + w/2, cy = y;
+      const vals = [0.35, 0.55, 0.72, 1];
+      const bw = cw / (vals.length * 1.8);
+      ctx.save(); ctx.globalAlpha = e;
+      vals.forEach((v, i) => {
+        const bh = ch * v * Math.min(1, (e - i*0.12) / 0.5 < 0 ? 0 : Math.min(1, (e - i*0.12)/0.5));
+        const bx = cx - cw/2 + i * bw * 1.8;
+        ctx.fillStyle = i === vals.length - 1 ? th.accent : hexA(th.accent, 0.42);
+        roundRect(ctx, bx, cy + ch - Math.max(4, bh), bw, Math.max(4, bh), 10); ctx.fill();
+      });
+      ctx.strokeStyle = hexA(th.ink, 0.8); ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx - cw/2, cy + ch*0.75);
+      ctx.lineTo(cx + cw*0.42, cy + ch*0.12);
+      ctx.stroke();
+      ctx.restore();
+      return ch + 50;
+    },
+  },
+  clock: {
+    label: 'وقت وسرعة',
+    aliases: /وقت|دقايق|دقيقه|ثواني|ثانيه|ساعه|ساعات|سريع|بسرعه|فورا|حالا|بكره|النهارده|اسبوع|شهر|سنه|مده|موعد/,
+    draw(ctx, x, y, w, h, th, e) {
+      const r = w * 0.17, cx = x + w/2, cy = y + r + 8;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.strokeStyle = hexA(th.accent, 0.85); ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
+      const ang = -Math.PI/2 + e * Math.PI * 1.5;
+      ctx.strokeStyle = th.ink; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang)*r*0.72, cy + Math.sin(ang)*r*0.72); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(-Math.PI/2 + e*2.2)*r*0.45, cy + Math.sin(-Math.PI/2 + e*2.2)*r*0.45); ctx.stroke();
+      ctx.restore();
+      return r*2 + 40;
+    },
+  },
+  shop: {
+    label: 'محل أو متجر',
+    aliases: /محل|متجر|دكان|ستور|فرع|فروع|بوتيك|مخزن|معرض|مول/,
+    draw(ctx, x, y, w, h, th, e) {
+      const cw = w*0.5, ch = cw*0.62, cx = x + w/2, cy = y;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.fillStyle = hexA(th.ink, 0.14); roundRect(ctx, cx-cw/2, cy, cw, ch, 12); ctx.fill();
+      // مظلة المتجر
+      ctx.fillStyle = th.accent;
+      for (let i = 0; i < 5; i++) {
+        const sw = cw/5;
+        ctx.globalAlpha = e * (i % 2 ? 0.55 : 0.9);
+        ctx.fillRect(cx - cw/2 + i*sw, cy - 26, sw, 26);
+      }
+      ctx.globalAlpha = e;
+      ctx.strokeStyle = hexA(th.ink, 0.7); ctx.lineWidth = 4;
+      roundRect(ctx, cx-cw/2, cy, cw, ch, 12); ctx.stroke();
+      ctx.fillStyle = hexA(th.ink, 0.6);
+      ctx.fillRect(cx - cw*0.16, cy + ch*0.4, cw*0.32, ch*0.6);
+      ctx.restore();
+      return ch + 60;
+    },
+  },
+  person: {
+    label: 'شخص بيتكلم',
+    aliases: /انا|انت|عميل|عملاء|شخص|بتكلم|اتكلم|كلام|بتقول|رايك|تجربه|بتشرح|اشرح/,
+    draw(ctx, x, y, w, h, th, e) {
+      const r = w*0.1, cx = x + w/2, cy = y + r + 10;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.fillStyle = hexA(th.accent, 0.9);
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx - r*1.7, cy + r*2.6);
+      ctx.arc(cx, cy + r*2.6, r*1.7, Math.PI, 0); ctx.closePath(); ctx.fill();
+      // أقواس الصوت
+      for (let i = 0; i < 3; i++) {
+        const k = Math.max(0, Math.min(1, (e - i*0.2) / 0.4));
+        ctx.globalAlpha = e * k * 0.8;
+        ctx.strokeStyle = hexA(th.ink, 0.7); ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(cx + r*1.2, cy, r*(1.1 + i*0.45), -0.6, 0.6); ctx.stroke();
+      }
+      ctx.restore();
+      return r*4.4 + 30;
+    },
+  },
+  warning: {
+    label: 'تحذير',
+    aliases: /تحذير|احذر|خطر|غلط|مشكله|خطا|ممنوع|وقف|توقف|بلاش|ماتعملش|خساره|فشل/,
+    draw(ctx, x, y, w, h, th, e) {
+      const s = w*0.24, cx = x + w/2, cy = y + s*0.8;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.strokeStyle = th.accent; ctx.lineWidth = 10; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s*1.1, cy + s*0.9); ctx.lineTo(cx - s*1.1, cy + s*0.9); ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = th.accent;
+      ctx.fillRect(cx - 5, cy - s*0.35, 10, s*0.7);
+      ctx.beginPath(); ctx.arc(cx, cy + s*0.62, 7, 0, 6.2832); ctx.fill();
+      ctx.restore();
+      return s*2 + 50;
+    },
+  },
+  checklist: {
+    label: 'خطوات وقايمة',
+    aliases: /خطوه|خطوات|خطة|قايمه|لسته|شيك|اتاكد|تاكد|راجع|شرط|شروط|قواعد|ورقه|تقرير/,
+    draw(ctx, x, y, w, h, th, e) {
+      const cw = w*0.6, rowH = 56, rows = 3, ch = rows*rowH + 20, cx = x + w/2, cy = y;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.strokeStyle = hexA(th.ink, 0.35); ctx.lineWidth = 3;
+      roundRect(ctx, cx-cw/2, cy, cw, ch, 14); ctx.stroke();
+      for (let i = 0; i < rows; i++) {
+        const k = Math.max(0, Math.min(1, (e - i*0.2) / 0.35));
+        const yy = cy + 26 + i*rowH;
+        ctx.globalAlpha = e * k;
+        ctx.strokeStyle = th.accent; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(cx + cw*0.34, yy + 10); ctx.lineTo(cx + cw*0.29, yy + 20); ctx.lineTo(cx + cw*0.18, yy); ctx.stroke();
+        ctx.fillStyle = hexA(th.ink, 0.5);
+        roundRect(ctx, cx - cw*0.34, yy, cw*0.42, 12, 6); ctx.fill();
+      }
+      ctx.restore();
+      return ch + 50;
+    },
+  },
+  calendar: {
+    label: 'تقويم ومواعيد',
+    aliases: /تقويم|كالندر|ميعاد|مواعيد|يوم|ايام|تاريخ|جدول مواعيد|حجز|احجز|ميعادي/,
+    draw(ctx, x, y, w, h, th, e) {
+      const cw = w*0.46, ch = cw*0.8, cx = x + w/2, cy = y;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.strokeStyle = hexA(th.ink, 0.45); ctx.lineWidth = 4; roundRect(ctx, cx-cw/2, cy, cw, ch, 14); ctx.stroke();
+      ctx.fillStyle = hexA(th.accent, 0.8); ctx.fillRect(cx-cw/2, cy, cw, 22);
+      const cell = cw/4;
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+        const on = (r*4 + c) === 6;
+        ctx.fillStyle = on ? th.accent : hexA(th.ink, 0.25);
+        const k = on ? Math.max(0, Math.min(1, (e-0.4)/0.4)) : 1;
+        ctx.globalAlpha = e * k;
+        roundRect(ctx, cx - cw/2 + 12 + c*cell*0.94, cy + 40 + r*cell*0.62, cell*0.6, cell*0.42, 6); ctx.fill();
+        ctx.globalAlpha = e;
+      }
+      ctx.restore();
+      return ch + 50;
+    },
+  },
+  message: {
+    label: 'رسالة',
+    aliases: /رساله|رسايل|رسائل|خبر|خبرني|ابلغ|بلغ|تنبيه|اشعار|واتس|sms|ايميل|ايملات|تواصل/,
+    draw(ctx, x, y, w, h, th, e) {
+      const cw = w*0.52, ch = cw*0.5, cx = x + w/2, cy = y;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.fillStyle = hexA(th.accent, 0.9);
+      roundRect(ctx, cx-cw/2, cy, cw, ch, 26); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx - cw*0.28, cy + ch - 4); ctx.lineTo(cx - cw*0.16, cy + ch + 26); ctx.lineTo(cx - cw*0.06, cy + ch - 4); ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        const k = Math.max(0, Math.min(1, (e - 0.3 - i*0.15) / 0.3));
+        ctx.globalAlpha = e * k;
+        ctx.fillStyle = hexA(th.bg, 0.95);
+        ctx.beginPath(); ctx.arc(cx - 34 + i*34, cy + ch/2, 10, 0, 6.2832); ctx.fill();
+      }
+      ctx.restore();
+      return ch + 70;
+    },
+  },
+  team: {
+    label: 'فريق',
+    aliases: /فريق|موظف|موظفين|شركه|شركتي|زمايل|زميل|مجموعه|اداره|مدير|ناس بتشتغل/,
+    draw(ctx, x, y, w, h, th, e) {
+      const r = w*0.075, cx = x + w/2, cy = y + r + 8;
+      ctx.save();
+      [-1, 0, 1].forEach((k, i) => {
+        const kk = Math.max(0, Math.min(1, (e - i*0.12) / 0.5));
+        const px = cx + k * r * 2.6, py = cy + (k === 0 ? -r*0.25 : 0);
+        ctx.globalAlpha = e * kk;
+        ctx.fillStyle = k === 0 ? th.accent : hexA(th.ink, 0.55);
+        ctx.beginPath(); ctx.arc(px, py, r, 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(px - r*1.6, py + r*2.5); ctx.arc(px, py + r*2.5, r*1.6, Math.PI, 0); ctx.closePath(); ctx.fill();
+      });
+      ctx.restore();
+      return r*4 + 40;
+    },
+  },
+};
+
+/* اختيار بالمعنى: بنشوف الكلمة المفهومية اللي جاية الأول في الجملة
+   (مش أي كلمة تطابق)، عشان «محل ملابس فيه عروض» تطلع محل مش فلوس. */
+export function pickMeaningVisual(text){
+  const t = normAr(text);
+  let best = null;
+  for (const [id, c] of Object.entries(CONCEPTS)) {
+    const re = new RegExp(c.aliases.source, 'i');
+    const m = re.exec(t);
+    if (!m) continue;
+    const at = m.index;
+    const len = m[0].length;
+    if (!best || at < best.at || (at === best.at && len > best.len)) best = { id, label: c.label, at, len };
+  }
+  return best ? { kind: 'concept', id: best.id, label: best.label } : null;
 }
