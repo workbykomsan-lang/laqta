@@ -181,7 +181,8 @@ function isDangling(w){
 
 export function splitHeadline(text, emphasis){
   const ws = String(text).trim().split(/\s+/).filter(Boolean);
-  if (ws.length <= 4) return { head: ws.join(' '), rest: '' };
+  // الجملة القصيرة بتتكتب كلها زي ما اتقالت — مفيش كلمة تتشال
+  if (ws.length <= 7) return { head: ws.join(' '), rest: '' };
   let idx = -1;
   const em = (emphasis || []).map(e => String(e).replace(/[^\u0600-\u06FF\w]/g, ''));
   if (em.length) {
@@ -209,6 +210,10 @@ export function splitHeadline(text, emphasis){
     while (!fits(n) && n > 2 && guard++ < 20) n--;
   }
 
+  // لو النافذة سايبة كلمة واحدة في الأول، نبدأ من أول الجملة بدل ما نرميها
+  if (start === 1 && ws.length <= 9) { start = 0; n = Math.min(8, ws.length); }
+  // وكلمة واحدة في الآخر تتضم في العنوان
+  if (ws.length - (start + n) === 1 && n < 8) n++;
   const head = ws.slice(start, start + n).join(' ');
   const after = ws.slice(start + n).join(' ');
   const before = ws.slice(0, start).join(' ');
