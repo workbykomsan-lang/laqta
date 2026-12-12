@@ -100,7 +100,9 @@ if (vidIn) vidIn.addEventListener('change', async e => {
   if (!f) { vidSay('مفيش فيديو اتاختار. جرّب تاني.', 'err'); return; }
 
   const mb = f.size / 1048576;
-  vidSay('اختارت «' + (f.name || 'فيديو') + '» — ' + mb.toFixed(1) + ' ميجا. بجهّزه…');
+  const fileLine = $('vid-file');
+  if (fileLine) fileLine.textContent = 'الفيديو: ' + (f.name || 'مقطع') + ' — ' + mb.toFixed(1) + ' ميجا';
+  vidSay('بجهّز الفيديو…');
   try { vidIn.value = ''; } catch (e2) {}
 
   if (mb > 220) {
