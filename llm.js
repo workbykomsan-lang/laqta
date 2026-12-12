@@ -3,6 +3,7 @@
    العميل مش بيكتب ولا بيشوف أي حاجة تقنية. */
 
 import { normalize, VERSION } from './spec.js';
+import { pcmToFloat, wavToFloat } from './voice.js';
 
 /* عنوان الخدمة في ثابت واحد هنا، ومش بيتعرض في أي مكان في الصفحة.
    ملاحظة صريحة: أي موقع ساكن لازم يكون فيه العنوان ده عشان يقدر يكلّم الخدمة،
@@ -94,4 +95,49 @@ export async function analyzeWithModel(script, opts = {}, timeoutMs = 60000){
   if (!data || !data.spec) throw new Error('الخدمة رجّعت رد من غير مواصفات');
   const spec = validateSpec(data.spec);
   return { spec, provider: data.provider || 'gemini', model: data.model || '', used: data.used, cap: data.cap };
+}
+
+/**
+ * يجيب صوت عربي للسكريبت من نفس الوسيط. بيرجّع { pcm: Float32Array, sr }.
+ * المفتاح برضه على السيرفر: الصفحة بتبعت النص ومعرّف الجهاز بس.
+ */
+export async function synthVoice(text, opts = {}, timeoutMs = 60000){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const dev = deviceId();
+  const payload = JSON.stringify({
+    text: String(text),
+    voice: opts.voice || '',
+    style: opts.style || '',
+  });
+  let res, data;
+  const post = (url, headers) => fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: payload });
+  try {
+    res = await post(SERVICE + '/api/tts', { 'Content-Type': 'application/json', 'x-laqta-device': dev });
+    data = await res.json().catch(() => null);
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('الصوت اتأخر أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية');
+    try {
+      res = await post(SERVICE + '/api/tts?d=' + encodeURIComponent(dev), { 'Content-Type': 'application/json' });
+      data = await res.json().catch(() => null);
+    } catch (e2) {
+      throw new Error('مش قادر أوصل لخدمة الصوت: ' + (e2 && e2.message ? e2.message : 'خطأ شبكة'));
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(data && data.error ? data.error : ('HTTP ' + res.status));
+  if (!data || !data.audio) throw new Error('الخدمة رجّعت صوت فاضي');
+
+  let pcm = null, sr = 24000;
+  if (String(data.mime || '').indexOf('wav') > -1) {
+    const bin = atob(data.audio);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    pcm = wavToFloat(bytes);
+  } else {
+    pcm = pcmToFloat(data.audio);
+  }
+  if (!pcm || !pcm.length) throw new Error('الصوت اللي رجع مش مفهوم');
+  return { pcm, sr, model: data.model || '', used: data.used, cap: data.cap };
 }
