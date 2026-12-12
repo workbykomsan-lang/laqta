@@ -218,6 +218,77 @@ export function specFromSegments(segs, opts = {}){
   });
 }
 
+
+/* وصف الموشن بكلام العميل: بنفهم منه الألوان والحركة والخلفية ونطبّقه على المواصفات */
+const BRIEF_COLORS = [
+  { re: /اسود|أسود|سودة|سودا|black/i, bg: '#0B0F0D', ink: '#FFF6DF', label: 'خلفية سودة' },
+  { re: /ابيض|أبيض|بيضا|white/i, bg: '#F5F1E6', ink: '#12211A', label: 'خلفية بيضا' },
+  { re: /ازرق|أزرق|blue/i, accent: '#2E6BE2', label: 'لمسة زرقا' },
+  { re: /احمر|أحمر|red/i, accent: '#E23B2E', label: 'لمسة حمرا' },
+  { re: /برتقالي|orange/i, accent: '#F97316', label: 'لمسة برتقالي' },
+  { re: /بنفسجي|موف|purple/i, accent: '#7C3AED', label: 'لمسة بنفسجي' },
+  { re: /اخضر|أخضر|green/i, bg: '#02462E', ink: '#FFF6DF', label: 'خلفية خضرا' },
+  { re: /اصفر|أصفر|yellow/i, accent: '#FEC700', label: 'لمسة صفرا' },
+];
+const BRIEF_BG = [
+  { re: /شبكة|جريد|grid/i, bg: 'grid', label: 'خلفية شبكة' },
+  { re: /نقط|نقاط|dots/i, bg: 'dots', label: 'خلفية نقط' },
+  { re: /أشعة|اشعة|شعاع|rays/i, bg: 'rays', label: 'خلفية أشعة' },
+  { re: /سادة|ساده|فاضي|بسيطة|solid/i, bg: 'solid', label: 'خلفية سادة' },
+];
+const BRIEF_UNSUPPORTED = [
+  { re: /موسيقى|موسيقي|أغنية|اغنية|music/i, label: 'موسيقى خلفية' },
+  { re: /صوت (ست|بنت|راجل|ولد)|فويس اوفر/i, label: 'صوت تاني غير الصوت الحالي' },
+  { re: /3d|ثلاثي|مجسم/i, label: 'عناصر ثلاثية الأبعاد' },
+  { re: /كرتون|أنيميشن كرتون|انيميشن كرتون/i, label: 'رسوم كرتون' },
+  { re: /فيديو تاني|مشاهد حقيقية|لقطات حقيقية/i, label: 'لقطات فيديو جاهزة' },
+  { re: /ترجمة|سبتايتل|subtitle/i, label: 'ترجمة مكتوبة' },
+];
+
+export function applyMotionBrief(spec, text){
+  const brief = clean(String(text || ''));
+  const applied = [];
+  const unsupported = [];
+  if (!brief) return { spec, applied, unsupported };
+  const out = JSON.parse(JSON.stringify(spec));
+  out.theme = out.theme || {};
+  out.motion = out.motion || {};
+
+  for (const c of BRIEF_COLORS) {
+    if (!c.re.test(brief)) continue;
+    if (c.bg) { out.theme.bg = c.bg; }
+    if (c.ink) { out.theme.ink = c.ink; }
+    if (c.accent) { out.theme.accent = c.accent; }
+    applied.push(c.label);
+  }
+  for (const b of BRIEF_BG) {
+    if (!b.re.test(brief)) continue;
+    out.scenes = (out.scenes || []).map(sc => ({ ...sc, bg: b.bg }));
+    applied.push(b.label);
+    break;
+  }
+  // الحركة
+  if (/سريع|سريعة|سرعة|نشيط|حماسي|punchy|fast/i.test(brief)) {
+    Object.assign(out.motion, MOODS.punch, { mood: 'punch' });
+    applied.push('حركة سريعة');
+  } else if (/هادي|هادية|بسيط|بسيطة|ناعم|ناعمة|slow|calm/i.test(brief)) {
+    Object.assign(out.motion, MOODS.clean, { mood: 'clean' });
+    applied.push('حركة هادية');
+  } else if (/جريء|جريئة|قوي|قوية|bold/i.test(brief)) {
+    Object.assign(out.motion, MOODS.bold, { mood: 'bold' });
+    applied.push('حركة جريئة');
+  }
+  // حجم الخط
+  if (/خط كبير|خط عريض|نص كبير|كبير/i.test(brief)) { out.motion.scale = Math.max(1.04, Number(out.motion.scale) || 1); applied.push('خط أكبر'); }
+  if (/خط صغير|نص صغير|صغير/i.test(brief)) { out.motion.scale = Math.min(0.96, Number(out.motion.scale) || 1); applied.push('خط أصغر'); }
+  // كابشن أطول أو أقصر على الشاشة
+  if (/كلام اكتر|كلام أكثر|نص اكتر/i.test(brief)) { out.motion.moreText = true; applied.push('كلام أكتر على الشاشة'); }
+
+  for (const u of BRIEF_UNSUPPORTED) if (u.re.test(brief)) unsupported.push(u.label);
+
+  return { spec: normalize(out), applied: [...new Set(applied)], unsupported: [...new Set(unsupported)] };
+}
+
 /* ترتيب زمني إجباري + تصحيح قيم، عشان أي مواصفات ملخبطة تفضل تشتغل */
 export function normalize(spec){
   const s = JSON.parse(JSON.stringify(spec));
