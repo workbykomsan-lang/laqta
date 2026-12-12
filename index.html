@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Changa:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612123300">
+<link rel="stylesheet" href="styles.css?v=202612123400">
 </head>
 <body>
 
@@ -156,6 +156,14 @@
     <div class="msg" id="clean-msg"></div>
     <button class="btn ghost wide" type="button" id="clean-undo" hidden>رجّع الصوت الأصلي</button>
     <button class="btn ghost wide" type="button" id="cut-silence">✂︎ قص السكتات</button>
+    <div class="grid2" id="sound-opts">
+      <label class="field"><span>موسيقى خلفية</span>
+        <select id="music-on"><option value="1" selected>مع الموسيقى</option><option value="0">من غير موسيقى</option></select>
+      </label>
+      <label class="field"><span>مؤثرات</span>
+        <select id="sfx-on"><option value="1" selected>مع مؤثرات</option><option value="0">من غير مؤثرات</option></select>
+      </label>
+    </div>
     <div class="grid2" id="silence-opts">
       <label class="field"><span>أقصر سكتة تتقص</span>
         <select id="s-min">
@@ -232,6 +240,6 @@
   <p>لقطة — الريل بيتعمل جوه متصفحك. الكلام بيتحوّل لمواصفات على سيرفر خاص بينا وبس، ومفيش تخزين.</p>
 </footer>
 
-<script type="module" src="app.js?v=202612123300"></script>
+<script type="module" src="app.js?v=202612123400"></script>
 </body>
 </html>
