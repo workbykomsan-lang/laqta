@@ -3,31 +3,27 @@
 
 import { normalize, VERSION } from './spec.js';
 
-/* عنوان الوسيط — بيتغيّر من الإعدادات لو اتغيّر اسم الـ Worker */
-export const DEFAULT_ENDPOINT = 'https://laqta-proxy.meshokomsan1999.workers.dev';
-const LS = 'laqta.access.v1';
+/* عنوان الخدمة في ثابت واحد هنا، ومش بيتعرض في أي مكان في الصفحة.
+   ملاحظة صريحة: أي موقع ساكن لازم يكون فيه العنوان ده عشان يقدر يكلّم الخدمة،
+   فأي حد يفتح الملف ده بيشوفه. اللي بيحمي المفتاح هو التوكن على السيرفر، مش سرية العنوان. */
+const SERVICE = 'https://laqta-proxy.meshokomsan1999.workers.dev';
+const LS = 'laqta.device.v1';
 
-export function getConfig(){
+/* معرّف جهاز عشوائي بيتعمل مرة واحدة ويتحفظ على المتصفح. مفيش أي بيانات شخصية فيه،
+   ومفيش أي حاجة المستخدم بيكتبها. الغرض الوحيد: عدّ الطلبات لكل جهاز. */
+export function deviceId(){
   try {
-    const o = JSON.parse(localStorage.getItem(LS) || '{}');
-    return {
-      token: String(o.token || ''),
-      endpoint: String(o.endpoint || DEFAULT_ENDPOINT).replace(/\/+$/, ''),
-    };
+    let id = localStorage.getItem(LS);
+    if (id && id.length >= 16) return id;
+    const rnd = (crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : 'd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    id = rnd.replace(/-/g, '');
+    localStorage.setItem(LS, id);
+    return id;
   } catch (e) {
-    return { token: '', endpoint: DEFAULT_ENDPOINT };
+    return 'nostore-' + Math.random().toString(36).slice(2, 12);
   }
 }
-export function saveConfig(cfg){
-  const clean = {
-    token: String(cfg.token || '').trim(),
-    endpoint: String(cfg.endpoint || DEFAULT_ENDPOINT).trim().replace(/\/+$/, ''),
-  };
-  localStorage.setItem(LS, JSON.stringify(clean));
-  return clean;
-}
-export function clearConfig(){ localStorage.removeItem(LS); }
-export function hasToken(){ return getConfig().token.length >= 6; }
 
 export const SCENE_TYPES = ['hook', 'line', 'list', 'stat', 'quote', 'cta'];
 export const BG_KINDS = ['grid', 'dots', 'rays', 'solid'];
@@ -64,54 +60,37 @@ export function validateSpec(obj){
  * يرمي Error برسالة الخدمة نفسها لو فشل.
  */
 export async function analyzeWithModel(script, opts = {}, timeoutMs = 60000){
-  const cfg = getConfig();
-  if (!cfg.token) throw new Error('مفيش توكن وصول محفوظ');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const dev = deviceId();
+  const payload = JSON.stringify({ script: String(script), mood: opts.mood || 'bold', pace: opts.pace || 2.6 });
   let res, data;
+  const post = (url, headers) => fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: payload });
   try {
-    res = await fetch(cfg.endpoint + '/api/spec', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-laqta-token': cfg.token },
-      signal: ctrl.signal,
-      body: JSON.stringify({ script: String(script), mood: opts.mood || 'bold', pace: opts.pace || 2.6 }),
-    });
+    // الطريقة الأساسية: معرّف الجهاز في هيدر
+    res = await post(SERVICE + '/api/spec', { 'Content-Type': 'application/json', 'x-laqta-device': dev });
     data = await res.json().catch(() => null);
   } catch (e) {
     if (e && e.name === 'AbortError') throw new Error('الخدمة اتأخرت أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية');
-    throw new Error('مش قادر أوصل للخدمة: ' + (e && e.message ? e.message : 'خطأ شبكة'));
+    // لو الهيدر اترفض في الـ preflight، نعيد مرة واحدة بالمعرّف في العنوان
+    try {
+      res = await post(SERVICE + '/api/spec?d=' + encodeURIComponent(dev), { 'Content-Type': 'application/json' });
+      data = await res.json().catch(() => null);
+    } catch (e2) {
+      throw new Error('مش قادر أوصل للخدمة: ' + (e2 && e2.message ? e2.message : 'خطأ شبكة'));
+    }
   } finally {
     clearTimeout(timer);
   }
 
   if (!res.ok) {
     const msg = data && data.error ? data.error : ('HTTP ' + res.status);
-    if (res.status === 401) throw new Error('التوكن ناقص. اكتب توكن الوصول في الإعدادات. (' + msg + ')');
-    if (res.status === 403) throw new Error('التوكن مرفوض. راجع التوكن مع صاحب الموقع. (' + msg + ')');
+    if (res.status === 401) throw new Error('الخدمة مش جاهزة للحساب ده دلوقتي. (' + msg + ')');
+    if (res.status === 403) throw new Error('الخدمة مش جاهزة للحساب ده دلوقتي. (' + msg + ')');
     if (res.status === 429) throw new Error(msg);
     throw new Error(msg);
   }
   if (!data || !data.spec) throw new Error('الخدمة رجّعت رد من غير مواصفات');
   const spec = validateSpec(data.spec);
   return { spec, provider: data.provider || 'gemini', model: data.model || '', used: data.used, cap: data.cap };
-}
-
-/** اختبار سريع للخدمة: بيرجّع {ok, model} أو يرمي Error برسالة الخدمة */
-export async function testConnection(timeoutMs = 15000){
-  const cfg = getConfig();
-  if (!cfg.token) throw new Error('مفيش توكن محفوظ');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(cfg.endpoint + '/health', { method: 'GET', signal: ctrl.signal });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data && data.error ? data.error : ('HTTP ' + res.status));
-    return { ok: true, model: (data && data.model) || '' };
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw new Error('الخدمة مش بترد (اتأخرت أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية)');
-    if (e && e.message && (e.message.startsWith('HTTP') || e.message.includes('مفيش'))) throw e;
-    throw new Error('مش قادر أوصل للخدمة: ' + (e && e.message ? e.message : 'خطأ شبكة'));
-  } finally {
-    clearTimeout(timer);
-  }
 }
