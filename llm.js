@@ -2,8 +2,8 @@
    الصفحة مش شايفا أي مفتاح: بتبعت معرّف جهاز عشوائي بس، والوسيط هو اللي بيكلم الموديل.
    العميل مش بيكتب ولا بيشوف أي حاجة تقنية. */
 
-import { normalize, VERSION, normVisual } from './spec.js?v=202612122044';
-import { pcmToFloat, wavToFloat } from './voice.js?v=202612122044';
+import { normalize, VERSION, normVisual } from './spec.js?v=202612122200';
+import { pcmToFloat, wavToFloat } from './voice.js?v=202612122200';
 
 /* عنوان الخدمة في ثابت واحد هنا، ومش بيتعرض في أي مكان في الصفحة.
    ملاحظة صريحة: أي موقع ساكن لازم يكون فيه العنوان ده عشان يقدر يكلّم الخدمة،
@@ -164,7 +164,10 @@ export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 150000){
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const dev = deviceId();
-  const payload = JSON.stringify({ audio: wavB64, mime: 'audio/wav', duration: Number(opts.duration) || 0, hint: opts.hint || 'ar-EG' });
+  /* temperature 0 وtopK 1 عشان نفس الصوت يطلع نفس النص في كل مرة.
+     الـ Worker بيمرّرها للموديل لو موجودة؛ لو اتجاهلت، الكاش المحلي بيمنع التغيّر. */
+  const payload = JSON.stringify({ audio: wavB64, mime: 'audio/wav', duration: Number(opts.duration) || 0,
+    hint: opts.hint || 'ar-EG', temperature: 0, topK: 1, seed: 7 });
   let res, data;
   const post = (url, headers) => fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: payload });
   try {
