@@ -36,7 +36,42 @@ function wrap(ctx, toks, maxW){
     else { cur.push(tk); curW += add; }
   }
   if (cur.length) lines.push(cur);
-  return lines;
+  return balanceLines(ctx, lines, maxW);
+}
+
+/* توزيع الأسطر: مفيش سطر بكلمة واحدة لو ينفع غير كده، وبنوازن عدد الكلمات
+   والعرض بين السطور (سطرين متوازنين أحسن من تلاتة مكسّرين). */
+function lineW(ctx, line){
+  const sp = ctx.measureText(' ').width;
+  return line.reduce((a, tk, i) => a + ctx.measureText(tk.w).width + (i ? sp : 0), 0);
+}
+function balanceLines(ctx, lines, maxW){
+  if (lines.length < 2) return lines;
+  const out = lines.map(l => l.slice());
+  const short = (l) => l.length === 1 || (l.length === 2 && l.every(tk => tk.w.length <= 3));
+  // سطر أخير فيه كلمة واحدة: نسحب كلمات من اللي قبله لحد ما يبقى سطر حقيقي
+  let guard = 0;
+  while (out.length > 1 && short(out[out.length - 1]) && guard++ < 8) {
+    const prev = out[out.length - 2];
+    if (prev.length <= 2) break;
+    const moved = prev.pop();
+    const cand = [moved, ...out[out.length - 1]];
+    if (lineW(ctx, cand) <= maxW) out[out.length - 1] = cand;
+    else break;
+  }
+  // توازن عام: لو فرق عدد الكلمات كبير، ننقل من الأطول للأقصر لو العرض سامح
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (let i = 0; i < out.length - 1; i++) {
+      const a = out[i], b = out[i + 1];
+      if (a.length - b.length >= 2) {
+        const cand = [a[a.length - 1], ...b];
+        if (lineW(ctx, cand) <= maxW) { out[i] = a.slice(0, -1); out[i + 1] = cand; moved = true; }
+      }
+    }
+    if (!moved) break;
+  }
+  return out.filter(l => l.length);
 }
 
 function setFont(ctx, size, weight, family){
@@ -250,10 +285,14 @@ export function splitHeadline(text, emphasis){
 /* ───────── تصاميم القوالب ─────────
    كل قالب مدرسة تصميم مستقلة: تركيب مختلف، معالجة خط مختلفة، مكان مختلف للفيديو،
    وحركة دخول وخروج مختلفة. مش نفس التخطيط بلون تاني. */
+let _push = 1;
 function dFoot(ctx, spec, t, assets, sc, rect){
   if (!assets.video || !spec.footage || spec.footage.src !== 'upload') return false;
   const z = Number(spec.footage.zoom) || 115;
-  drawVideoCover(ctx, assets.video, rect.x, rect.y, rect.w, rect.h, z, rect.r || 0, false, Number(spec.footage.offsetX) || 0, Number(spec.footage.offsetY) || 0);
+  // الدفع البطيء بيوسّع مستطيل الفيديو حوالين مركزه — من غير ما يخرج أي حاجة عن الإطار
+  const pw = rect.w * _push, ph = rect.h * _push;
+  const px = rect.x - (pw - rect.w) / 2, py = rect.y - (ph - rect.h) / 2;
+  drawVideoCover(ctx, assets.video, px, py, pw, ph, z, rect.r || 0, false, Number(spec.footage.offsetX) || 0, Number(spec.footage.offsetY) || 0);
   return true;
 }
 function accentBar(ctx, x, y, w, h, color, p){
@@ -280,10 +319,9 @@ const DESIGNS = {
     const state = ['full', 'half', 'off'][i % 3];
     ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
     if (state === 'full') {
-      dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: W, h: H, r: 0 });
-      const g = ctx.createLinearGradient(0, H * 0.42, 0, H);
-      g.addColorStop(0, hexA(th.bg, 0)); g.addColorStop(.55, hexA(th.bg, .82)); g.addColorStop(1, hexA(th.bg, .98));
-      ctx.fillStyle = g; ctx.fillRect(0, H * 0.42, W, H * 0.58);
+      // الفيديو بيفضل بلونه: مفيش أي صبغة فوقه، والنص بيقعد على شريط جرافيك تحته
+      const push = 1 + 0.02 * clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
+      dFoot(ctx, spec, t, assets, sc, { x: (1 - push) * W / 2, y: (1 - push) * H / 2, w: W * push, h: H * push, r: 0 });
     } else if (state === 'half') {
       dFoot(ctx, spec, t, assets, sc, { x: 0, y: H * 0.44, w: W, h: H * 0.56, r: 0 });
       ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H * 0.44);
@@ -293,18 +331,31 @@ const DESIGNS = {
     ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     setFont(ctx, 190, 800, FONTS.display);
     ctx.fillStyle = hexA(th.accent, .18);
-    ctx.fillText(String(i + 1).padStart(2, '0'), 64, 64);
+    const drift = Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI) * 10;
+    ctx.fillText(String(i + 1).padStart(2, '0'), 64, 64 + drift);
     ctx.restore();
+    if (state === 'full') {
+      // شريط جرافيك صلب تحت الفيديو: بيحمي النص من غير ما يغيّر لون الفيديو
+      const bandTop = H * 0.56;
+      ctx.fillStyle = th.bg; ctx.fillRect(0, bandTop, W, H - bandTop);
+      ctx.fillStyle = th.accent; ctx.fillRect(0, bandTop, W, 10);
+    }
     const boxY = state === 'full' ? H * 0.56 : 150;
     const box = { x: 72, y: boxY, w: W - 144, h: state === 'full' ? 640 : 560 };
     const cut = splitHeadline(sc.text, sc.emphasis);
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 150, minSize: 64, weight: 800, family: FONTS.display, lineH: 1.06 });
     const cy = box.y + box.h / 2;
+    const life = clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
     ctx.save(); ctx.globalAlpha = 1;
+    ctx.translate(W / 2, cy - 34 * life + Math.sin(life * Math.PI) * -8);
+    ctx.scale(1 + 0.035 * life, 1 + 0.035 * life);
+    ctx.translate(-W / 2, -cy);
     drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
     ctx.restore();
     // شريط الأكسنت بيتكشف من اليمين
-    accentBar(ctx, W - 72 - 240, cy + f1.lines.length * f1.size * 0.62 + 40, 240, 10, th.accent, (lt - .15) / .5);
+    const barP = clamp((lt - .12) / .5);
+    const sweep = 1 + 0.18 * Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI);
+    accentBar(ctx, W - 72 - 240 * sweep, cy + f1.lines.length * f1.size * 0.62 + 40, 240 * sweep, 10, th.accent, barP);
     if (cut.rest) {
       const rw = cut.rest.trim().split(/\s+/);
       if (rw.length <= 8) {
@@ -340,7 +391,7 @@ const DESIGNS = {
       const p = ease('outExpo', clamp((lt - li * 0.07) / 0.45));
       ctx.save();
       ctx.globalAlpha = clamp(p * 1.2);
-      ctx.translate(0, (1 - p) * 26);
+      ctx.translate(0, (1 - p) * 26 - 26 * clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)));
       const fake = { ...f1, lines: [line] };
       drawLines(ctx, fake, box.x + box.w / 2, startY + li * lh, th.ink, th.accent);
       ctx.restore();
@@ -351,8 +402,9 @@ const DESIGNS = {
     const cardW = 420, cardH = 560;
     ctx.save();
     ctx.globalAlpha = clamp(lt / 0.3);
-    ctx.translate(150 - (1 - vp) * 260, 1120);
-    ctx.rotate((-3.2 + (1 - vp) * -4) * Math.PI / 180);
+    const sway = Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI) * 1.6;
+    ctx.translate(150 - (1 - vp) * 260, 1120 + sway * 3);
+    ctx.rotate((-3.2 + (1 - vp) * -4 + sway) * Math.PI / 180);
     ctx.fillStyle = hexA(th.ink, .08);
     roundRect(ctx, 12, 14, cardW, cardH, 18); ctx.fill();
     dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: cardW, h: cardH, r: 18 });
@@ -367,7 +419,6 @@ const DESIGNS = {
     const { lt } = sceneAlpha(sc, t, spec.motion);
     ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
     dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: W, h: H * 0.58, r: 0 });
-    ctx.fillStyle = hexA(th.accent2 || th.accent, .28); ctx.fillRect(0, 0, W, H * 0.58);
     ctx.fillStyle = th.bg; ctx.fillRect(0, H * 0.58, W, H * 0.42);
     const cut = splitHeadline(sc.text, sc.emphasis);
     const words = (cut.head || sc.text).split(/\s+/);
@@ -418,7 +469,7 @@ const DESIGNS = {
     const { lt } = sceneAlpha(sc, t, spec.motion);
     ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
     const i = (spec.scenes || []).indexOf(sc);
-    const open = ease('inOut', clamp((lt - .05) / .55));
+    const open = ease('inOut', clamp((lt - .05) / .55)) * (1 + 0.06 * clamp(lt / Math.max(.3, sc.t1 - sc.t0)));
     const hasFoot = assets.video && spec.footage && spec.footage.src === 'upload';
     if (hasFoot && open > 0.01) {
       const sw = 520 * open, sx = W / 2 - sw / 2;
@@ -430,7 +481,7 @@ const DESIGNS = {
     const cut = splitHeadline(sc.text, sc.emphasis);
     const box = { x: 80, y: H * 0.66, w: W - 160, h: 520 };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 128, minSize: 54, weight: 800, family: FONTS.display, lineH: 1.1 });
-    const zoom = 1 + 0.06 * (1 - ease('outExpo', clamp(lt / .5)));   // الكلمة بتستقر من كبير
+    const zoom = 1 + 0.06 * (1 - ease('outExpo', clamp(lt / .5))) + 0.012 * clamp(lt / Math.max(.3, sc.t1 - sc.t0));
     const cy = box.y + box.h / 2;
     ctx.save();
     ctx.translate(W / 2, cy); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -cy);
@@ -451,7 +502,8 @@ const DESIGNS = {
     ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
     const bp = ease('outExpo', clamp((lt - .05) / .6));
     ctx.fillStyle = th.accent;
-    ctx.fillRect(0, 0, W, 26 + 300 * bp);                       // شريط علوي بيتفتح
+    const breathe = 26 + 300 * bp + 8 * Math.sin(clamp(lt / 1.4) * Math.PI) + 26 * clamp(lt / Math.max(.3, sc.t1 - sc.t0));
+    ctx.fillRect(0, 0, W, breathe);                              // شريط علوي بيتفتح وبيتنفّس
     ctx.save(); ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     setFont(ctx, 150, 800, FONTS.display); ctx.fillStyle = th.bg;
     ctx.globalAlpha = clamp(bp);
@@ -499,7 +551,7 @@ const DESIGNS = {
     const box = { x: 110, y: 1000, w: W - 220, h: 560 };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 108, minSize: 46, weight: 700, family: FONTS.display, lineH: 1.24 });
     const p = ease('outCubic', clamp((lt - .1) / .55));
-    ctx.save(); ctx.globalAlpha = clamp(p * 1.15); ctx.translate(0, (1 - p) * 24);
+    ctx.save(); ctx.globalAlpha = clamp(p * 1.15); ctx.translate(0, (1 - p) * 24 - 24 * clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)));
     drawLines(ctx, f1, W / 2, box.y + box.h / 2, th.ink, th.accent);
     ctx.restore();
     ctx.fillStyle = hexA(th.accent, .85);
@@ -763,7 +815,12 @@ export function drawFrame(ctx, spec, t, assets = {}){
   const scene = scenes.find(s => t >= s.t0 && t < s.t1) || scenes[scenes.length - 1];
   const design = DESIGNS[th.design];
   if (design && scene) {
+    /* كاميرا: دفع بطيء مستمر على طول المشهد — كل إطار بيختلف عن اللي قبله،
+       وده اللي بيخلي الريل يتحس كحركة مش شرائح ثابتة. */
+    const lp = clamp((t - scene.t0) / Math.max(.3, scene.t1 - scene.t0));
+    _push = 1 + 0.055 * lp;                 // دفع بطيء على الفيديو نفسه بس، مش على التركيب كله
     design(ctx, spec, t, assets, scene);
+    _push = 1;
   } else {
     const kind = th.bgKind || (scene ? scene.bg : 'solid');
     bg(ctx, kind, th, t);
@@ -782,6 +839,8 @@ export function drawFrame(ctx, spec, t, assets = {}){
 }
 
 /* الخطوط لازم تكون محمّلة قبل أول قياس */
+export const __test = { fit, wrap, balanceLines, lineW };
+
 export async function ensureFonts(){
   if (!document.fonts || !document.fonts.load) return;
   const loads = [];
@@ -791,4 +850,4 @@ export async function ensureFonts(){
   }
   await Promise.all(loads);
   try { await document.fonts.ready; } catch (e) {}
-}
+       }
