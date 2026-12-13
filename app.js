@@ -1,15 +1,15 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131845';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131845';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131845';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131845';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131845';
-import { probeAudio, describeAudio } from './probe.js?v=202612131845';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131845';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131845';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131845';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131845';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131900';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131900';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131900';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131900';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131900';
+import { probeAudio, describeAudio } from './probe.js?v=202612131900';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131900';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131900';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131900';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131900';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -352,7 +352,8 @@ async function transcribeClip(file, sayRaw, onBar){
   for (let i = 0; i < parts.length; i++) {
     say('بفك كلام الفيديو… جزء ' + (i + 1) + ' من ' + parts.length);
     if (onBar) onBar(i / parts.length);
-    const res = await transcribeAudio(wavBase64(parts[i].pcm, sr), { duration: parts[i].pcm.length / sr });
+    const res = await transcribeAudio(wavBase64(parts[i].pcm, sr), { duration: parts[i].pcm.length / sr,
+      onRetry: (a, n, w) => say('الخدمة مزحومة، بحاول تاني (' + a + ' من ' + n + ') بعد ' + w + ' ث… المقطع محفوظ ومش محتاج تعيد حاجة.') });
     (res.segments || []).forEach(sg => {
       const t0 = sg.t0 + parts[i].start;
       if (i > 0 && t0 < parts[i].start + 0.2) return;
@@ -510,6 +511,16 @@ if (vidIn) vidIn.addEventListener('change', async e => {
     const m = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
     const pr = await audioProbeLine(f);
     vidSay(m + (pr.line ? ' — الصوت اللي في الملف: ' + pr.line + '.' : ''), 'err');
+    /* المقطع بيفضل محفوظ: زرار واحد يكمّل من نفس الملف، مش نطلب منه يكتب كلامه بإيده */
+    if (msg) {
+      const again = document.createElement('button');
+      again.type = 'button'; again.className = 'btn'; again.style.marginTop = '10px';
+      again.textContent = 'حاول تاني';
+      again.onclick = () => {
+        try { const dt = new DataTransfer(); dt.items.add(f); vidIn.files = dt.files; vidIn.dispatchEvent(new Event('change')); } catch (e3) {}
+      };
+      msg.appendChild(again);
+    }
   } finally {
     clearTimeout(watch);
     if (prog) prog.hidden = true;
@@ -758,7 +769,12 @@ function renderTemplates(){
   const strip = $('tpl-strip');
   if (!strip) return;
   strip.innerHTML = '';
-  for (const id of THEME_ORDER) {
+  /* مع فيديو العميل، القالب اللي بيشتغل هو الكادر الكامل بس.
+     باقي القوالب كروت قديمة (كارت + صندوق صغير) — مش بنعرضها له أصلًا. */
+  const withFoot = !!state.video;
+  if (withFoot && (state.themeId || 'laqta') !== 'laqta') { state.themeId = 'laqta'; applyTheme(); }
+  const order = withFoot ? THEME_ORDER.filter(id => id === 'laqta') : THEME_ORDER;
+  for (const id of order) {
     const th = themeById(id);
     const btn = document.createElement('button');
     btn.type = 'button';
