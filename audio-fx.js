@@ -137,10 +137,23 @@ export function mixSoundtrack(voice, sr, spec, opts = {}){
       for (let k = 0; k < clip.length && at + k < len; k++) out[at + k] += clip[k] * 0.32;
     });
   }
-  // مانع القص
-  let peak = 0;
-  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
-  const lim = peak > 0.95 ? 0.95 / peak : 1;
-  if (lim < 1) for (let i = 0; i < len; i++) out[i] *= lim;
+  /* مستوى صوت العميل بيفضل زي ما هو: مفيش أي تخفيض عام.
+     لو الخلط طلع فوق الحد، بنخفّض الموسيقى والمؤثرات بس (الطبقة اللي ضفناها). */
+  const vlen = voice ? Math.min(voice.length, len) : 0;
+  let addPeak = 0, mixPeak = 0;
+  for (let i = 0; i < len; i++) {
+    const v = i < vlen ? voice[i] : 0;
+    addPeak = Math.max(addPeak, Math.abs(out[i] - v));
+    mixPeak = Math.max(mixPeak, Math.abs(out[i]));
+  }
+  const head = Math.max(0.001, 1 - Math.min(1, Math.abs(vlen ? 0 : 0)));
+  let trim = 1;
+  if (mixPeak > 0.99 && addPeak > 0) trim = Math.max(0, (0.99 - (mixPeak - addPeak)) / addPeak);
+  if (trim < 1) {
+    for (let i = 0; i < len; i++) {
+      const v = i < vlen ? voice[i] : 0;
+      out[i] = v + (out[i] - v) * trim;
+    }
+  }
   return out;
 }
