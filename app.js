@@ -1,15 +1,15 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131915';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131915';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131915';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131915';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131915';
-import { probeAudio, describeAudio } from './probe.js?v=202612131915';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131915';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131915';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131915';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131915';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131925';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131925';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131925';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131925';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131925';
+import { probeAudio, describeAudio } from './probe.js?v=202612131925';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131925';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131925';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131925';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131925';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -187,6 +187,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     const dec = await decodeClipAudio(f, p => SL.set(0.13 + 0.12 * p, 'بنفك صوت الفيديو…')).catch(() => null);
     if (dec && dec.buf) state.clipAudio = dec;
     SL.set(0.26, 'بسمع كلامك…');
+    drawClipStill();
     // نعرض الإطار اللي عند بداية المعاينة، مش أول إطار في الملف
     if (loaded && loaded.ok) { state.t = Math.max(state.t, 0.35); seekPreviewTo(state.t); }
     // الملف بيتفتح بس المتصفح مش قادر يرسم فريم (HEVC مثلًا): نفس المسار الصريح
@@ -212,7 +213,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       SL.set(0.85, 'بسمع كلامك…');
       if (msg) msg.textContent = 'بسمع كلامك… (نفس الملف اتسمع قبل كده، بنستخدم نفس النص)';
     } else {
-      tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; },
+      tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; SL.set(null, t); drawClipStill(); },
         p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; SL.set(0.27 + 0.58 * p, 'بسمع كلامك…'); });
       putCachedTranscript(f, tr);
     }
@@ -272,14 +273,22 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       msg.className = 'msg err';
       msg.textContent = why + (err && err.clipCodec ? ' مش مطلوب منك تحوّله بنفسك — بنجهّز تحويل تلقائي للملفات دي على السيرفر.' : '');
       /* المقطع محفوظ: زرار واحد يكمّل من نفس الملف بدل ما يكتب كلامه بإيده */
-      if (/مزحومة|حاول تاني/.test(why) && !msg.querySelector('button')) {
+      if (/مزحومة|حاول تاني/.test(why)) {
         const again = document.createElement('button');
-        again.type = 'button'; again.className = 'btn'; again.style.marginTop = '10px';
+        again.type = 'button'; again.className = 'btn'; again.style.marginTop = '12px';
         again.textContent = 'حاول تاني';
         again.onclick = () => {
           try { const dt = new DataTransfer(); dt.items.add(f); vidIn2.files = dt.files; vidIn2.dispatchEvent(new Event('change')); } catch (e3) {}
         };
-        msg.appendChild(again);
+        /* جوه إطار المعاينة، مش تحت الصفحة — العميل لازم يشوفه من غير ما ينزل */
+        try {
+          SL.init();
+          if (SL.el) {
+            SL.el.hidden = false; SL.el.classList.remove('is-done'); SL.el.classList.add('is-err');
+            SL.set(null, why);
+            if (!SL.el.querySelector('button')) SL.el.appendChild(again);
+          } else msg.appendChild(again);
+        } catch (e4) { msg.appendChild(again); }
       }
     }
     // إطار واضح بدل الشاشة السودة
@@ -786,7 +795,9 @@ function renderTemplates(){
   /* قالب واحد بس متاح مع الفيديو، فالشريط كله مالوش لازمة — بنخفيه */
   const tplBox = $('tpl-box') || (strip.closest ? strip.closest('.box') : null);
   if (tplBox) tplBox.hidden = withFoot;
-  const order = withFoot ? THEME_ORDER.filter(id => id === 'laqta') : THEME_ORDER;
+  /* القوالب القديمة (كارت + صندوق صغير) اتشالت من المنتج: مفيش قالب بيطلع التصميم اللي اترفض.
+     الباقي هو الكادر الكامل، فالشريط مالوش لازمة وبيتخفي. */
+  const order = ['laqta'];
   for (const id of order) {
     const th = themeById(id);
     const btn = document.createElement('button');
@@ -925,6 +936,20 @@ if (startOver) startOver.addEventListener('click', () => { stop(); go('script');
 const stage = $('stage');
 const sctx = stage.getContext('2d', { alpha: false });
 let fontsReady = false;
+
+
+/* لقطة من مقطعه على كانفس المعاينة — أثناء الانتظار يشوف صورته، مش مربع أسود */
+function drawClipStill(){
+  try {
+    const v = state.video;
+    if (!v || !v.videoWidth) return;
+    const cw = stage.width, ch = stage.height;
+    sctx.fillStyle = '#02462E'; sctx.fillRect(0, 0, cw, ch);
+    const sc = Math.max(cw / v.videoWidth, ch / v.videoHeight);
+    const w = v.videoWidth * sc, h = v.videoHeight * sc;
+    sctx.drawImage(v, (cw - w) / 2, (ch - h) / 2, w, h);
+  } catch (e) {}
+}
 
 function drawAt(t){
   if (!state.spec) return;
