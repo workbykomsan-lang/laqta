@@ -209,9 +209,12 @@ function roundRect(ctx, x, y, w, h, r){
 let _lastFrame = null;
 function drawVideoCover(ctx, video, x, y, w, h, zoom, radius, circle, offX, offY){
   // لو مفيش إطار جاهز نرسمش صندوق فاضي — الصندوق الفاضي بيبان كأن الريل بايظ
-  if (!video || !video.videoWidth || !video.videoHeight) return;
-  const ready = video.readyState >= 2;
-  const vw = video.videoWidth || 1080, vh = video.videoHeight || 1920;
+  // الكادر ممكن يكون canvas (لما بنفك الفيديو بنفسنا)، فبناخد مقاسه من width/height
+  const cw = video && (video.videoWidth || video.width);
+  const chh = video && (video.videoHeight || video.height);
+  if (!video || !cw || !chh) return;
+  const ready = video.readyState === undefined || video.readyState >= 2;
+  const vw = cw, vh = chh;
   const s = Math.max(w / vw, h / vh) * (zoom / 100);
   const dw = vw * s, dh = vh * s;
   ctx.save();
