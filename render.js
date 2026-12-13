@@ -923,8 +923,12 @@ export function drawFrame(ctx, spec, t, assets = {}){
     ctx.restore();
     return;
   }
-  const scene = scenes.find(s => t >= s.t0 && t < s.t1) || scenes[scenes.length - 1];
-  const design = DESIGNS[th.design];
+  const scene = scenes.find(s => s.t0 <= t && t < s.t1) || scenes[scenes.length - 1];
+  /* فيديو العميل بياخد الشكل الحديث دايمًا: كادر كامل وكابشن تحت.
+     مفيش قالب يرجّع الكارت القديم (كارت + صندوق فيديو صغير) — ده التصميم اللي اترفض. */
+  const uploaded = !!(spec.footage && spec.footage.src === 'upload');
+  const wantDesign = uploaded && th.design !== 'poster' ? 'poster' : th.design;
+  const design = DESIGNS[wantDesign];
   if (design && scene) {
     /* كاميرا: دفع بطيء مستمر على طول المشهد — كل إطار بيختلف عن اللي قبله،
        وده اللي بيخلي الريل يتحس كحركة مش شرائح ثابتة. */
