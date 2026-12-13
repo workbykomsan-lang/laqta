@@ -424,39 +424,106 @@ function rrPath(ctx, x, y, w, h, r){
   ctx.closePath();
 }
 
+/* أيقونات المفاهيم: نفس شبكة الـ٢٤ ونفس سُمك الخط والأطراف المدوّرة كالعلامات.
+   مفيش شكل احتياطي: لو الكلمة ملهاش أيقونة، الكارت مش بيظهر أصلًا. */
+const GLYPHS = {
+  web(ctx, cx, cy, r, lw){
+    const w2 = r * 1.15, h2 = r * 0.9;
+    ctx.beginPath(); ctx.rect(cx - w2, cy - h2, w2 * 2, h2 * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - w2, cy - h2 + r * 0.34); ctx.lineTo(cx + w2, cy - h2 + r * 0.34); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx - w2 + r * 0.22, cy - h2 + r * 0.17, lw * 0.9, 0, 6.2832); ctx.fill();
+  },
+  money(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.92, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.55); ctx.lineTo(cx, cy + r * 0.55); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.3, cy - r * 0.2); ctx.lineTo(cx + r * 0.3, cy - r * 0.2); ctx.stroke();
+  },
+  video(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.rect(cx - r * 1.1, cy - r * 0.85, r * 2.2, r * 1.7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.28, cy - r * 0.42); ctx.lineTo(cx + r * 0.55, cy);
+    ctx.lineTo(cx - r * 0.28, cy + r * 0.42); ctx.closePath(); ctx.fill();
+  },
+  people(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.arc(cx - r * 0.42, cy - r * 0.35, r * 0.34, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + r * 0.42, cy - r * 0.35, r * 0.34, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx - r * 0.42, cy + r * 1.0, r * 0.62, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + r * 0.42, cy + r * 1.0, r * 0.62, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+  },
+  work(ctx, cx, cy, r){
+    ctx.beginPath(); rrPath(ctx, cx - r, cy - r * 0.5, r * 2, r * 1.3, r * 0.18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.42, cy - r * 0.5); ctx.lineTo(cx - r * 0.42, cy - r * 0.85);
+    ctx.lineTo(cx + r * 0.42, cy - r * 0.85); ctx.lineTo(cx + r * 0.42, cy - r * 0.5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r, cy + r * 0.12); ctx.lineTo(cx + r, cy + r * 0.12); ctx.stroke();
+  },
+  learn(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.moveTo(cx - r, cy - r * 0.55); ctx.lineTo(cx, cy - r * 0.95); ctx.lineTo(cx + r, cy - r * 0.55);
+    ctx.lineTo(cx + r, cy + r * 0.6); ctx.lineTo(cx, cy + r * 0.95); ctx.lineTo(cx - r, cy + r * 0.6); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.95); ctx.lineTo(cx, cy + r * 0.95); ctx.stroke();
+  },
+  shop(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.rect(cx - r * 0.8, cy - r * 0.3, r * 1.6, r * 1.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy - r * 0.3, r * 0.45, Math.PI, 0); ctx.stroke();
+  },
+  message(ctx, cx, cy, r){
+    ctx.beginPath(); rrPath(ctx, cx - r, cy - r * 0.8, r * 2, r * 1.3, r * 0.35); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.35, cy + r * 0.5); ctx.lineTo(cx - r * 0.5, cy + r * 0.95);
+    ctx.lineTo(cx + r * 0.05, cy + r * 0.5); ctx.stroke();
+  },
+  mobile(ctx, cx, cy, r){
+    ctx.beginPath(); rrPath(ctx, cx - r * 0.6, cy - r, r * 1.2, r * 2, r * 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.22, cy + r * 0.72); ctx.lineTo(cx + r * 0.22, cy + r * 0.72); ctx.stroke();
+  },
+  growth(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.9, cy + r * 0.8); ctx.lineTo(cx - r * 0.9, cy + r * 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.2, cy + r * 0.8); ctx.lineTo(cx - r * 0.2, cy - r * 0.35); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + r * 0.5, cy + r * 0.8); ctx.lineTo(cx + r * 0.5, cy - r * 0.85); ctx.stroke();
+  },
+  done(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.95, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.45, cy + r * 0.05); ctx.lineTo(cx - r * 0.1, cy + r * 0.42);
+    ctx.lineTo(cx + r * 0.5, cy - r * 0.35); ctx.stroke();
+  },
+  time(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.95, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.5); ctx.lineTo(cx, cy); ctx.lineTo(cx + r * 0.45, cy + r * 0.25); ctx.stroke();
+  },
+  /* أسماء المفاهيم القديمة: نستخدم نفس الأشكال الجديدة */
+  dashboard(ctx, cx, cy, r, lw){ GLYPHS.web(ctx, cx, cy, r, lw); },
+  team(ctx, cx, cy, r, lw){ GLYPHS.people(ctx, cx, cy, r, lw); },
+  person(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.arc(cx, cy - r * 0.42, r * 0.42, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy + r * 1.05, r * 0.78, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+  },
+  clock(ctx, cx, cy, r, lw){ GLYPHS.time(ctx, cx, cy, r, lw); },
+  calendar(ctx, cx, cy, r){
+    ctx.beginPath(); rrPath(ctx, cx - r * 0.95, cy - r * 0.75, r * 1.9, r * 1.65, r * 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.95, cy - r * 0.2); ctx.lineTo(cx + r * 0.95, cy - r * 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.45, cy - r * 1.05); ctx.lineTo(cx - r * 0.45, cy - r * 0.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + r * 0.45, cy - r * 1.05); ctx.lineTo(cx + r * 0.45, cy - r * 0.6); ctx.stroke();
+  },
+  checklist(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.9, cy - r * 0.5); ctx.lineTo(cx - r * 0.5, cy - r * 0.1); ctx.lineTo(cx - r * 0.05, cy - r * 0.75); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + r * 0.25, cy - r * 0.45); ctx.lineTo(cx + r * 0.95, cy - r * 0.45); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.9, cy + r * 0.45); ctx.lineTo(cx - r * 0.5, cy + r * 0.85); ctx.lineTo(cx - r * 0.05, cy + r * 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + r * 0.25, cy + r * 0.5); ctx.lineTo(cx + r * 0.95, cy + r * 0.5); ctx.stroke();
+  },
+  warning(ctx, cx, cy, r){
+    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.95); ctx.lineTo(cx + r, cy + r * 0.8); ctx.lineTo(cx - r, cy + r * 0.8); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.25); ctx.lineTo(cx, cy + r * 0.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy + r * 0.58, r * 0.09, 0, 6.2832); ctx.fill();
+  },
+};
+
 function conceptGlyph(ctx, id, x, y, w, h, color){
+  const g = GLYPHS[id];
+  if (!g) return false;
   ctx.save();
   ctx.strokeStyle = color; ctx.fillStyle = color;
-  ctx.lineWidth = Math.max(6, w * 0.06);
+  ctx.lineWidth = Math.max(5, Math.min(w, h) * 0.075);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) * 0.34;
-  if (id === 'money') {
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.55); ctx.lineTo(cx, cy + r * 0.55); ctx.stroke();
-  } else if (id === 'growth') {
-    ctx.beginPath(); ctx.moveTo(cx - r, cy + r * 0.6); ctx.lineTo(cx - r * 0.2, cy - r * 0.3);
-    ctx.lineTo(cx + r * 0.25, cy + r * 0.15); ctx.lineTo(cx + r, cy - r * 0.8); ctx.stroke();
-  } else if (id === 'learn' || id === 'education') {
-    ctx.beginPath(); ctx.moveTo(cx - r, cy - r * 0.5); ctx.lineTo(cx, cy - r * 0.85); ctx.lineTo(cx + r, cy - r * 0.5);
-    ctx.lineTo(cx + r, cy + r * 0.55); ctx.lineTo(cx, cy + r * 0.9); ctx.lineTo(cx - r, cy + r * 0.55); ctx.closePath(); ctx.stroke();
-  } else if (id === 'work') {
-    ctx.beginPath(); rrPath(ctx, cx - r, cy - r * 0.45, r * 2, r * 1.25, r * 0.18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - r * 0.45, cy - r * 0.45); ctx.lineTo(cx - r * 0.45, cy - r * 0.8);
-    ctx.lineTo(cx + r * 0.45, cy - r * 0.8); ctx.lineTo(cx + r * 0.45, cy - r * 0.45); ctx.stroke();
-  } else if (id === 'social' || id === 'audience') {
-    ctx.beginPath(); ctx.arc(cx, cy - r * 0.35, r * 0.42, 0, 6.2832); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy + r * 0.95, r * 0.8, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-  } else if (id === 'media' || id === 'video') {
-    ctx.beginPath(); ctx.moveTo(cx - r * 0.6, cy - r * 0.8); ctx.lineTo(cx + r * 0.85, cy);
-    ctx.lineTo(cx - r * 0.6, cy + r * 0.8); ctx.closePath(); ctx.fill();
-  } else if (id === 'web') {
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.45, r, 0, 0, 6.2832); ctx.stroke();
-  } else {
-    ctx.beginPath(); ctx.arc(cx, cy, r * 0.7, 0, 6.2832); ctx.fill();
-  }
+  g(ctx, x + w / 2, y + h / 2, Math.min(w, h) * 0.42, ctx.lineWidth);
   ctx.restore();
+  return true;
 }
 
 function drawWordCard(ctx, vis, box, th, alpha){
@@ -481,6 +548,7 @@ function drawWordCard(ctx, vis, box, th, alpha){
   const pad = w * 0.17;
   const labelH = w * 0.2;
   const mx = x + pad, my = y + pad * 0.9, mw = w - pad * 2, mh = h - pad * 1.9 - labelH;
+  let drewMark = true;
   if (vis.kind === 'brand') {
     const path = ICON_PATHS[vis.id];
     const col = (BRANDS[vis.id] && BRANDS[vis.id].color) || th.accent;
@@ -494,8 +562,9 @@ function drawWordCard(ctx, vis, box, th, alpha){
       ctx.restore();
     }
   } else {
-    conceptGlyph(ctx, vis.id, mx, my, mw, mh, th.accent);
+    drewMark = conceptGlyph(ctx, vis.id, mx, my, mw, mh, th.accent);
   }
+  if (!drewMark) { ctx.restore(); return false; }   // مفيش شكل: الكارت مش بيظهر
   // الاسم تحت العلامة، نفس الوزن في كل الكروت
   const label = String(vis.label || '').slice(0, 18);
   if (label) {
@@ -507,6 +576,7 @@ function drawWordCard(ctx, vis, box, th, alpha){
     ctx.fillText(label, x + w / 2, y + h - pad * 0.85 - labelH * 0.15);
   }
   ctx.restore();
+  return true;
 }
 
 const DESIGNS = {
@@ -1099,4 +1169,4 @@ export async function ensureFonts(){
   await Promise.all(loads);
   _fitCache.clear();     // قياسات الخط بتتغيّر بعد تحميله، فبنمسح أي تنسيق محفوظ قبله
   try { await document.fonts.ready; } catch (e) {}
-  }
+}
