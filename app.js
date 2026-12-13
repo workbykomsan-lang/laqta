@@ -1,19 +1,19 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132030';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132030';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132030';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132030';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132030';
-import { probeAudio, describeAudio } from './probe.js?v=202612132030';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132030';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132030';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132030';
-import { probeDevice, probeLine } from './hevc.js?v=202612132030';
-import { demuxMp4 } from './mp4demux.js?v=202612132030';
-import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132030';
-import { VideoFrames } from './videodecode.js?v=202612132030';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132030';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132035';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132035';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132035';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132035';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132035';
+import { probeAudio, describeAudio } from './probe.js?v=202612132035';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132035';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132035';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132035';
+import { probeDevice, probeLine } from './hevc.js?v=202612132035';
+import { demuxMp4 } from './mp4demux.js?v=202612132035';
+import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132035';
+import { VideoFrames } from './videodecode.js?v=202612132035';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132035';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
