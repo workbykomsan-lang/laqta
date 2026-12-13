@@ -17,7 +17,8 @@ function parseHevcCodecString(buf){
   const compat = ((u8[b+2] << 24) | (u8[b+3] << 16) | (u8[b+4] << 8) | u8[b+5]) >>> 0;
   const level = u8[b + 12];
   const pre = ['', 'A', 'B', 'C'][space] || '';
-  const hex = compat.toString(16).toUpperCase();
+  /* الشكل القياسي بيشيل الأصفار من آخر الرقم: 0x60000000 → 6 */
+  const hex = (compat.toString(16).toUpperCase().replace(/0+$/, '') || '0');
   return 'hvc1.' + pre + idc + '.' + hex + '.' + (tier ? 'H' : 'L') + level + '.B0';
 }
 
