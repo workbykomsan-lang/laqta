@@ -1,18 +1,19 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132020';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132020';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132020';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132020';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132020';
-import { probeAudio, describeAudio } from './probe.js?v=202612132020';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132020';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132020';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132020';
-import { probeDevice, probeLine } from './hevc.js?v=202612132020';
-import { demuxMp4 } from './mp4demux.js?v=202612132020';
-import { VideoFrames } from './videodecode.js?v=202612132020';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132020';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132030';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132030';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132030';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132030';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132030';
+import { probeAudio, describeAudio } from './probe.js?v=202612132030';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132030';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132030';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132030';
+import { probeDevice, probeLine } from './hevc.js?v=202612132030';
+import { demuxMp4 } from './mp4demux.js?v=202612132030';
+import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132030';
+import { VideoFrames } from './videodecode.js?v=202612132030';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132030';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -899,7 +900,43 @@ function drawThumb(canvas, th){
   } catch (e) {}
 }
 
+
+/* شكل واحد على الأكثر في كل مشهد، على زمن الكلمة اللي جابته، ومش نفس الشكل ورا بعضه */
+function attachSceneVisuals(spec){
+  if (!spec || !Array.isArray(spec.scenes)) return spec;
+  let prev = '';
+  for (const sc of spec.scenes) {
+    if (sc.visual && sc.visual.keep) continue;            // اتحسب قبل كده
+    const words = String(sc.text || '').split(/\s+/).filter(Boolean);
+    const dur = Math.max(0.4, (sc.t1 - sc.t0));
+    let found = null;
+    /* الماركة الأول: لو الجملة فيها «جوجل» يبقى اللوجو هو المطلوب مش أيقونة عامة.
+       بنجرّب الكلمة ومعاها اللي بعدها، لأن العربي بيلزق حروف جر: «لجيت هب»، «وبجوجل». */
+    for (let i = 0; i < words.length && !found; i++) {
+      const two = i + 1 < words.length ? words[i] + ' ' + words[i + 1] : '';
+      const v = pickVisual(words[i]) || (two ? pickVisual(two) : null);
+      if (v) found = { vis: v, i };
+    }
+    /* مفيش ماركة: نجيب مفهوم من كلمة معنى (مش من أول كلمة في الجملة) */
+    if (!found) {
+      for (let i = 0; i < words.length && !found; i++) {
+        const w = words[i];
+        if (w.length < 3) continue;
+        const v = pickMeaningVisual(w);
+        if (v) found = { vis: v, i };
+      }
+    }
+    if (!found) { sc.visual = null; continue; }
+    const key = found.vis.kind + ':' + found.vis.id;
+    if (key === prev) { sc.visual = null; continue; }
+    sc.visual = { vis: found.vis, at: +(sc.t0 + (found.i / Math.max(1, words.length)) * dur).toFixed(2), keep: true };
+    prev = key;
+  }
+  return spec;
+}
+
 function renderSpec(){
+  try { attachSceneVisuals(state.spec); } catch (e) {}
   applyTheme();
   if (!state.spec) return;
   const s = state.spec;
