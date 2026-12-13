@@ -350,7 +350,9 @@ function shotPlan(spec){
   return scenes.map((sc, i) => {
     const kind = (CUTAWAY_KEYS.find(k => k.re.test(sc.text)) || {}).kind || null;
     // كادر بديل كل تالت لقطة لو فيه كلمة بتتشرح، ومش في أول لقطة (الهوك بيبقى على وشه)
-    const cutaway = i > 0 && i % 3 === 0 && !!kind;
+    // مفيش كروت بديلة مرسومة: الكادر البديل لازم يبقى فيديو حقيقي من العميل،
+    // وإلا المونتاج بيمشي على أحجام اللقطات والنبضات والانتقالات.
+    const cutaway = false;
     return {
       i, scene: sc, framing: SHOT_FRAMES[i % SHOT_FRAMES.length],
       cutaway, kind,
@@ -960,4 +962,4 @@ export async function ensureFonts(){
   await Promise.all(loads);
   _fitCache.clear();     // قياسات الخط بتتغيّر بعد تحميله، فبنمسح أي تنسيق محفوظ قبله
   try { await document.fonts.ready; } catch (e) {}
-     }
+}
