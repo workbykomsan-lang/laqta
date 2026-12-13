@@ -1,15 +1,15 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131900';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131900';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131900';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131900';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131900';
-import { probeAudio, describeAudio } from './probe.js?v=202612131900';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131900';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131900';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131900';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131900';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131905';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131905';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131905';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131905';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131905';
+import { probeAudio, describeAudio } from './probe.js?v=202612131905';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131905';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131905';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131905';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131905';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -773,6 +773,9 @@ function renderTemplates(){
      باقي القوالب كروت قديمة (كارت + صندوق صغير) — مش بنعرضها له أصلًا. */
   const withFoot = !!state.video;
   if (withFoot && (state.themeId || 'laqta') !== 'laqta') { state.themeId = 'laqta'; applyTheme(); }
+  /* قالب واحد بس متاح مع الفيديو، فالشريط كله مالوش لازمة — بنخفيه */
+  const tplBox = $('tpl-box') || (strip.closest ? strip.closest('.box') : null);
+  if (tplBox) tplBox.hidden = withFoot;
   const order = withFoot ? THEME_ORDER.filter(id => id === 'laqta') : THEME_ORDER;
   for (const id of order) {
     const th = themeById(id);
