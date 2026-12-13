@@ -1,15 +1,16 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131940';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131940';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131940';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131940';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131940';
-import { probeAudio, describeAudio } from './probe.js?v=202612131940';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131940';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131940';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131940';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131940';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131950';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131950';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131950';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131950';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131950';
+import { probeAudio, describeAudio } from './probe.js?v=202612131950';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131950';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131950';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131950';
+import { probeDevice, probeLine } from './hevc.js?v=202612131950';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131950';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -304,6 +305,14 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     if ($('t-now')) $('t-now').textContent = '—';
     const box = $('foot-box'); if (box) box.open = true;
     if ($('footage-info')) $('footage-info').textContent = 'الفيديو مش مقروء في المتصفح: ' + (err && err.clipCodec ? err.clipCodec : 'صيغة غير مدعومة') + '.';
+    /* بنسأل الجهاز نفسه: عنده فك HEVC بالهاردوير ولا لأ؟ الإجابة دي بتحدد الطريق */
+    try {
+      const probe = await probeDevice(f);
+      state.devProbe = probe;
+      try { console.log('[laqta probe]', JSON.stringify(probe)); } catch (e) {}
+      if ($('footage-info')) $('footage-info').textContent = probeLine(probe) + (probe.codec ? ' — ' + probe.codec : '');
+      if (msg) msg.textContent = why + ' ' + probeLine(probe);
+    } catch (e) {}
     state.footageBroken = true;
     // الرسالة جوه إطار المعاينة نفسه — مش تحت الصفحة
     try {
