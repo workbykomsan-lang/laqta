@@ -1,19 +1,19 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132040';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132040';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132040';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132040';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132040';
-import { probeAudio, describeAudio } from './probe.js?v=202612132040';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132040';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132040';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132040';
-import { probeDevice, probeLine } from './hevc.js?v=202612132040';
-import { demuxMp4 } from './mp4demux.js?v=202612132040';
-import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132040';
-import { VideoFrames } from './videodecode.js?v=202612132040';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132040';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132045';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132045';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132045';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132045';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132045';
+import { probeAudio, describeAudio } from './probe.js?v=202612132045';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132045';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132045';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132045';
+import { probeDevice, probeLine } from './hevc.js?v=202612132045';
+import { demuxMp4 } from './mp4demux.js?v=202612132045';
+import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132045';
+import { VideoFrames } from './videodecode.js?v=202612132045';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132045';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -27,6 +27,49 @@ const previewScale = () => {
   const c = document.getElementById('stage');
   return c && c.width ? c.width / 1080 : 1;
 };
+
+/* مقاس المعاينة بيتحدد بالقياس على الجهاز نفسه: بنقيس زمن فريم واحد
+   على كل مقاس ونختار أكبر مقاس يفضل تحت ١٦ مللي (٦٠ فريم) — والموبايل
+   البطيء بينزل لوحده لمقاس أصغر بدل ما يتهز. */
+const PREVIEW_SIZES = [720, 606, 540, 480, 414];
+function measurePreviewAt(px){
+  try {
+    const c = document.createElement('canvas');
+    c.width = px; c.height = Math.round(px * 16 / 9);
+    const cx = c.getContext('2d', { alpha: false });
+    const scale = px / 1080;
+    const dur = Math.max(0.5, state.spec.meta.duration || 1);
+    let ms = 0;
+    for (let i = 0; i < 8; i++) {
+      const t = (i / 8) * (dur - 0.05);
+      const t0 = performance.now();
+      drawFrame(cx, state.spec, t, { video: state.video, scale });
+      ms += performance.now() - t0;
+    }
+    return ms / 8;
+  } catch (e) { return 999; }
+}
+function choosePreviewSize(){
+  if (!state.spec || !state.video) return;
+  const stageEl = document.getElementById('stage');
+  if (!stageEl) return;
+  const budget = 16;
+  let picked = PREVIEW_SIZES[PREVIEW_SIZES.length - 1], pickedMs = null;
+  for (const px of PREVIEW_SIZES) {
+    const ms = measurePreviewAt(px);
+    if (pickedMs == null) pickedMs = ms;
+    if (ms <= budget) { picked = px; pickedMs = ms; break; }
+    picked = px; pickedMs = ms;
+  }
+  /* على مسار فك الفيديو بنفسنا، الرسم رخيص والفك هو التكلفة — فالمعاينة
+     بتشتغل بمقاس أصغر (٥٤٠) عشان الحاجة الأغلى (رفع الإطار للكانفس) تبقى أرخص. */
+  if (state.paintAt && picked > 540) picked = 540;
+  state.previewW = picked;
+  state.previewMs = Math.round(pickedMs * 10) / 10;
+  stageEl.width = picked;
+  stageEl.height = Math.round(picked * 16 / 9);
+  try { console.log('[laqta preview]', JSON.stringify({ w: picked, msPerFrame: state.previewMs })); } catch (e) {}
+}
 
 /* ── شريط تقدّم جوه إطار المعاينة: شكل واحد لكل العمليات الطويلة ──
    النسبة دايمًا من الشغل الحقيقي (بايتات مقروءة، أجزاء اتسمعت، إطارات اتعملت)،
@@ -300,6 +343,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       renderSpec();
     }
     saveLast();
+    try { choosePreviewSize(); } catch (e) {}
     SL.set(0.97, 'بنجهّز المعاينة…');
     drawAt(Math.min(0.4, (state.spec.meta.duration || 1) / 2));
     renderTemplates();
@@ -1090,8 +1134,22 @@ function drawClipStill(){
 
 function drawAt(t){
   if (!state.spec) return;
+  /* على مسار الفك بالـWebCodecs: بنطلب الإطار من غير ما نستناه، فالرسم
+     ما بيتعلقش لو الفك بطيء — بنرسم آخر إطار جاهز ونكمّل. */
+  if (state.paintAt && !state._painting) {
+    const want = Math.min(Math.max(0, t), Math.max(0, (state.spec.meta.duration || 1) - 0.001));
+    /* خطوة الفك في المعاينة: فريم من كل اتنين (١٥ فريم/ث) — المعاينة مش الريل،
+       والمهم إن الصورة تتحرك مع الكلام من غير ما تتأخر. */
+    const step = state.previewDecodeStep || 2;
+    const idx = Math.floor(want * 30);
+    if (!state.playing || idx % step === 0) {
+      state._painting = true;
+      Promise.resolve(state.paintAt(want)).catch(() => {}).then(() => { state._painting = false; });
+    }
+  }
   const tt = Math.min(Math.max(0, t), Math.max(0, state.spec.meta.duration - 0.001));
   state.t = tt;
+  state.paints = (state.paints || 0) + 1;
   drawFrame(sctx, state.spec, tt, { video: state.video, scale: previewScale() });
   $('t-now').textContent = (Number(state.spec && state.spec.meta && state.spec.meta.duration) || 0) > 0 ? tt.toFixed(1) : '0.0';
   // شريط الزمن نسبة من طول الريل (كان بيقيس أول ثانية بس)
@@ -1113,9 +1171,14 @@ function play(){
       state.video.play();
     } catch (e) {}
   }
+  let lastPaint = 0;
   const loop = () => {
     if (!state.playing) return;
-    let t = (performance.now() - t0) / 1000;
+    const nowMs = performance.now();
+    /* سقف ٣٠ فريم: لو الفريم اللي فات لسه ما خلصش، بنسيب واحد بدل ما نتأخر */
+    if (nowMs - lastPaint < 1000 / 30) { raf = requestAnimationFrame(loop); return; }
+    lastPaint = nowMs;
+    let t = (nowMs - t0) / 1000;
     if (t >= state.spec.meta.duration) {
       const uploadMode = !!(state.video && state.spec.footage.src === 'upload');
       if (uploadMode && !state.autoExported && !state.busy) {
@@ -2059,4 +2122,4 @@ $('export').addEventListener('click', async () => {
   if (!state.spec && !$('script').value) { /* المستخدم يكتب */ }
 })();
 
-window.LAQTA = { state, parseScript, applyCommand, normalize, drawAt, go, exportPNG, renderTemplates, attachVisuals: attachSceneVisuals, renderSpec };
+window.LAQTA = { state, parseScript, applyCommand, normalize, drawAt, go, exportPNG, renderTemplates, attachVisuals: attachSceneVisuals, renderSpec, measurePreviewAt, choosePreviewSize };
