@@ -147,8 +147,15 @@ export async function synthVoice(text, opts = {}, timeoutMs = 60000){
 /* رسالة عربية واضحة بدل نص المزوّد الخام (429 / HTTP 502 / إلخ) */
 function transcribeErrorText(status, data){
   const raw = String((data && data.error) || '');
-  const quota = status === 429 || /429|quota|rate limit|RESOURCE_EXHAUSTED/i.test(raw);
-  if (quota) return 'الخدمة مزحومة دلوقتي. جرّبنا كذا مرة والمقطع محفوظ — دوس «حاول تاني» وهو هيكمّل من نفس المكان.';
+  /* حدّنا إحنا اليومي ≠ خدمة مزحومة. لازم نقول الحقيقة عشان مفيش فايدة من إعادة المحاولة. */
+  if (/حد التفريغ اليومي للموقع/.test(raw)) return 'حد التفريغ اليومي للموقع خلص. جرّب بكرة، أو اكتب كلامك في خانة «اكتب» ونكمّل عادي.';
+  if (/وصلت حد التفريغ اليومي/.test(raw)) return raw.replace(/\.$/, '') + ' — جرّب بكرة، أو اكتب كلامك في خانة «اكتب» ونكمّل عادي.';
+  if (status === 429 || /429|quota|rate limit|RESOURCE_EXHAUSTED/i.test(raw)) {
+    if (/quota|exceeded|RESOURCE_EXHAUSTED|billing|per day|daily/i.test(raw)) {
+      return 'خدمة التفريغ وصلت حدها اليومي. جرّب بكرة، أو اكتب كلامك في خانة «اكتب» ونكمّل عادي.';
+    }
+    return 'الخدمة مزحومة دلوقتي. جرّبنا كذا مرة والمقطع محفوظ — دوس «حاول تاني» وهو هيكمّل من نفس المكان.';
+  }
   if (/مفيش كلام|مسموع/.test(raw)) return 'مفيش كلام مسموع في الفيديو. سجّل تاني بصوت أوضح أو ارفع مقطع أقرب.';
   if (/أطول|طويل/.test(raw)) return 'الفيديو طويل على الخدمة. جرّب مقطع أقصر من دقيقتين.';
   if (status === 413) return 'الفيديو كبير على الخدمة. جرّب مقطع أقصر من دقيقتين.';
@@ -192,7 +199,10 @@ export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 150000){
     } finally { clearTimeout(timer); }
     if (res && res.ok) break;
     const status = res ? res.status : 0;
-    const busy = status === 429 || status === 408 || status === 425 || status >= 500 || !res;
+    const body = String((data && data.error) || '');
+    const ourCap = /حد التفريغ اليومي/.test(body);   // حده إحنا خلص: إعادة المحاولة ملهاش فايدة
+    const hardQuota = status === 429 && /quota|exceeded|RESOURCE_EXHAUSTED|billing|per day|daily/i.test(body);
+    const busy = !ourCap && !hardQuota && (status === 429 || status === 408 || status === 425 || status >= 500 || !res);
     if (!busy || attempt === waits.length) break;      // خطأ مش مؤقت، أو خلصت المحاولات
     await new Promise(r => setTimeout(r, waits[attempt] * 1000));
   }
