@@ -148,7 +148,7 @@ export async function synthVoice(text, opts = {}, timeoutMs = 60000){
 function transcribeErrorText(status, data){
   const raw = String((data && data.error) || '');
   const quota = status === 429 || /429|quota|rate limit|RESOURCE_EXHAUSTED/i.test(raw);
-  if (quota) return 'الموقع مش قادر يفرّغ الفيديو دلوقتي (الخدمة مزحومة). تقدر تكتب كلامك أو تلزقه في خانة «اكتب» وتكمل عادي.';
+  if (quota) return 'الخدمة مزحومة دلوقتي. جرّبنا كذا مرة والمقطع محفوظ — دوس «حاول تاني» وهو هيكمّل من نفس المكان.';
   if (/مفيش كلام|مسموع/.test(raw)) return 'مفيش كلام مسموع في الفيديو. سجّل تاني بصوت أوضح أو ارفع مقطع أقرب.';
   if (/أطول|طويل/.test(raw)) return 'الفيديو طويل على الخدمة. جرّب مقطع أقصر من دقيقتين.';
   if (status === 413) return 'الفيديو كبير على الخدمة. جرّب مقطع أقصر من دقيقتين.';
@@ -161,27 +161,42 @@ function transcribeErrorText(status, data){
  * يبعت الصوت (WAV base64) للوسيط ويرجّع الكلام مقسّم بزمنه.
  */
 export async function transcribeAudio(wavB64, opts = {}, timeoutMs = 150000){
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const dev = deviceId();
   /* temperature 0 وtopK 1 عشان نفس الصوت يطلع نفس النص في كل مرة.
-     الـ Worker بيمرّرها للموديل لو موجودة؛ لو اتجاهلت، الكاش المحلي بيمنع التغيّر. */
+     الـ Worker بيمرّرها للموديل لو اتجاهلت، الكاش المحلي بيمنع التغيّر. */
   const payload = JSON.stringify({ audio: wavB64, mime: 'audio/wav', duration: Number(opts.duration) || 0,
     hint: opts.hint || 'ar-EG', temperature: 0, topK: 1, seed: 7 });
-  let res, data;
-  const post = (url, headers) => fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: payload });
-  try {
-    res = await post(SERVICE + '/api/transcribe', { 'Content-Type': 'application/json', 'x-laqta-device': dev });
-    data = await res.json().catch(() => null);
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw new Error('التحليل اتأخر أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية');
-    try {
-      res = await post(SERVICE + '/api/transcribe?d=' + encodeURIComponent(dev), { 'Content-Type': 'application/json' });
-      data = await res.json().catch(() => null);
-    } catch (e2) {
-      throw new Error('مش قادر أوصل لخدمة الكلام: ' + (e2 && e2.message ? e2.message : 'خطأ شبكة'));
+  const post = (url, headers, signal) => fetch(url, { method: 'POST', headers, signal, body: payload });
+  /* الخدمة المزحومة مش نهاية الطريق: بنحاول تاني بفواصل متزايدة،
+     والمقطع بيفضل في مكانه، فالتفريغ بيكمّل لوحده من غير ما يكتب كلامه بإيده. */
+  const waits = [2, 5, 11, 20];
+  let res = null, data = null, lastErr = null;
+  for (let attempt = 0; attempt <= waits.length; attempt++) {
+    if (attempt > 0 && typeof opts.onRetry === 'function') {
+      try { opts.onRetry(attempt, waits.length + 1, waits[attempt - 1]); } catch (e) {}
     }
-  } finally { clearTimeout(timer); }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      try {
+        res = await post(SERVICE + '/api/transcribe', { 'Content-Type': 'application/json', 'x-laqta-device': dev }, ctrl.signal);
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+        res = await post(SERVICE + '/api/transcribe?d=' + encodeURIComponent(dev), { 'Content-Type': 'application/json' }, ctrl.signal);
+      }
+      data = await res.json().catch(() => null);
+    } catch (e) {
+      lastErr = e;
+      if (e && e.name === 'AbortError') { clearTimeout(timer); throw new Error('التحليل اتأخر أكتر من ' + Math.round(timeoutMs / 1000) + ' ثانية'); }
+      res = null; data = null;
+    } finally { clearTimeout(timer); }
+    if (res && res.ok) break;
+    const status = res ? res.status : 0;
+    const busy = status === 429 || status === 408 || status === 425 || status >= 500 || !res;
+    if (!busy || attempt === waits.length) break;      // خطأ مش مؤقت، أو خلصت المحاولات
+    await new Promise(r => setTimeout(r, waits[attempt] * 1000));
+  }
+  if (!res && lastErr) throw new Error('مش قادر أوصل لخدمة الكلام: ' + (lastErr.message || 'خطأ شبكة'));
   if (!res.ok) throw new Error(transcribeErrorText(res.status, data));
   if (!data || !Array.isArray(data.segments) || !data.segments.length) throw new Error('مسمعتش كلام واضح في الفيديو');
   return { text: data.text || '', segments: data.segments, seconds: data.seconds, model: data.model || '', used: data.used, cap: data.cap };
