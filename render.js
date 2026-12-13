@@ -79,23 +79,40 @@ function setFont(ctx, size, weight, family){
 }
 
 /* يختار أكبر حجم خط يدخل في المساحة، ويرجّع الأسطر */
+const _fitCache = new Map();
 function fit(ctx, text, emphasis, box, o){
   const { weight = 700, family = FONTS.display, maxSize = 110, minSize = 34, lineH = 1.28 } = o;
+  const key = [text, (emphasis||[]).join(','), Math.round(box.w), Math.round(box.h), weight, family, maxSize, minSize, lineH].join('|');
+  const hit = _fitCache.get(key);
+  if (hit) return hit;
   let size = maxSize;
   while (size >= minSize) {
     setFont(ctx, size, weight, family);
     const lines = wrap(ctx, tokensOf(text, emphasis), box.w);
     const h = lines.length * size * lineH;
     const widest = Math.max(...lines.map(l => l.reduce((a, tk, i) => a + ctx.measureText(tk.w).width + (i ? ctx.measureText(' ').width : 0), 0)));
-    if (h <= box.h && widest <= box.w) return { size, lines, lineH, family, weight };
+    if (h <= box.h && widest <= box.w) {
+      const res = { size, lines, lineH, family, weight };
+      cacheFit(ctx, key, res);
+      return res;
+    }
     size -= 4;
   }
   setFont(ctx, minSize, weight, family);
-  return { size: minSize, lines: wrap(ctx, tokensOf(text, emphasis), box.w), lineH, family, weight };
+  const res2 = { size: minSize, lines: wrap(ctx, tokensOf(text, emphasis), box.w), lineH, family, weight };
+  cacheFit(ctx, key, res2);
+  return res2;
+}
+/* بنخزّن عرض كل كلمة مع نتيجة التنسيق: الرسم بعد كده مبيقيسش تاني */
+function cacheFit(ctx, key, res){
+  if (_fitCache.size > 300) _fitCache.clear();
+  _fitCache.set(key, res);
 }
 
 function drawLines(ctx, fitRes, cx, cy, color, accent, opts = {}){
   const { size, lines, lineH, family, weight } = fitRes;
+  // الخط بيتظبط هنا دايمًا: نتائج التنسيق بقت متخزّنة، وممكن ترجع من غير ما تحط خط
+  setFont(ctx, size, weight, family);
   const lh = size * lineH;
   const total = lines.length * lh;
   const sp = ctx.measureText(' ').width;
@@ -104,7 +121,10 @@ function drawLines(ctx, fitRes, cx, cy, color, accent, opts = {}){
   let bottom = cy;
   lines.forEach((line, li) => {
     const y = cy - total / 2 + lh / 2 + li * lh;
-    const widths = line.map(tk => ctx.measureText(tk.w).width);
+    const widths = line.map(tk => {
+      if (tk._w == null) tk._w = ctx.measureText(tk.w).width;
+      return tk._w;
+    });
     const lineW = widths.reduce((a, b) => a + b, 0) + sp * (line.length - 1);
     // RTL: أول كلمة منطقية = أقصى اليمين. نرسم من الشمال لليمين بترتيب معكوس.
     let x = cx - lineW / 2;
@@ -310,6 +330,79 @@ function kickerText(ctx, text, x, y, color, size = 26, align = 'right'){
   ctx.restore();
 }
 
+/* ───────── مونتاج ─────────
+   الريل مش كابشن على فيديو: كل جملة بقة بقت «شوت» بحجم مختلف، وكاميرا متحركة،
+   وكابشن بيتكشف كلمة كلمة، وكادر بديل (b-roll) بيدخل على الكلمات اللي بيشرحها. */
+const SHOT_FRAMES = ['wide', 'medium', 'close'];      // تبادل أحجام اللقطات
+const FRAMING = {
+  wide:   { scale: 1.00, push: 0.06, y: 0.50 },
+  medium: { scale: 1.18, push: 0.09, y: 0.44 },
+  close:  { scale: 1.42, push: 0.12, y: 0.38 },
+};
+const CUTAWAY_KEYS = [
+  { re: /جوجل|جيت هاب|موقع|انترنت|رابط|لينك|كود|تطبيق/, kind: 'screen' },
+  { re: /اشخاص|مجموعة|فريق|ناس|شغل|شركة/, kind: 'people' },
+  { re: /فلوس|سعر|تكلفة|اشتراك|ببلاش|مجان/, kind: 'money' },
+  { re: /فيديو|ريل|تصوير|مونتاج|كابشن/, kind: 'media' },
+];
+function shotPlan(spec){
+  const scenes = spec.scenes || [];
+  return scenes.map((sc, i) => {
+    const kind = (CUTAWAY_KEYS.find(k => k.re.test(sc.text)) || {}).kind || null;
+    // كادر بديل كل تالت لقطة لو فيه كلمة بتتشرح، ومش في أول لقطة (الهوك بيبقى على وشه)
+    const cutaway = i > 0 && i % 3 === 0 && !!kind;
+    return {
+      i, scene: sc, framing: SHOT_FRAMES[i % SHOT_FRAMES.length],
+      cutaway, kind,
+      transition: i === 0 ? 'punch' : (i % 2 ? 'slide' : 'whip'),
+      hook: i === 0,
+    };
+  });
+}
+/* كلمات المشهد بأوقاتها: توزيع بطول الكلمة، عشان الكابشن يتكشف مع الكلام */
+function wordTimings(sc){
+  const ws = String(sc.text || '').split(/\s+/).filter(Boolean);
+  if (!ws.length) return [];
+  const weights = ws.map(w => w.replace(/[^\u0621-\u064A\w]/g, '').length + 1.6);
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  const dur = Math.max(0.2, sc.t1 - sc.t0);
+  let t = 0;
+  return ws.map((w, i) => {
+    const d = dur * (weights[i] / total);
+    const item = { w, t0: t, t1: t + d, em: (sc.emphasis || []).some(e => w.includes(e)) };
+    t += d;
+    return item;
+  });
+}
+/* كادر بديل مرسوم: بلوك لون + شكل بسيط بيعبّر عن الكلمة */
+function drawCutaway(ctx, th, kind, p, t){
+  ctx.save();
+  ctx.fillStyle = th.panel || th.bg;
+  ctx.fillRect(0, 0, W, H);
+  const cx = W / 2, cy = H * 0.36;
+  ctx.globalAlpha = clamp(p * 1.2);
+  ctx.strokeStyle = th.accent; ctx.fillStyle = th.accent; ctx.lineWidth = 10;
+  if (kind === 'screen') {
+    roundRect(ctx, cx - 300, cy - 190, 600, 380, 28); ctx.stroke();
+    ctx.fillRect(cx - 250, cy - 130, 360, 20);
+    ctx.fillRect(cx - 250, cy - 80, 480, 14);
+    ctx.fillRect(cx - 250, cy - 44, 420, 14);
+  } else if (kind === 'people') {
+    for (let i = 0; i < 3; i++) {
+      const x = cx - 220 + i * 220;
+      ctx.beginPath(); ctx.arc(x, cy - 60, 58, 0, 6.2832); ctx.fill();
+      roundRect(ctx, x - 90, cy + 20, 180, 150, 40); ctx.fill();
+    }
+  } else if (kind === 'money') {
+    ctx.font = '800 220px "Changa", sans-serif';
+    ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('٪', cx, cy);
+  } else {
+    ctx.beginPath(); ctx.moveTo(cx - 70, cy - 110); ctx.lineTo(cx + 120, cy); ctx.lineTo(cx - 70, cy + 110); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
 const DESIGNS = {
   /* ── سينما: الفيديو ياخد الشاشة، والعنوان يبقى ملصق سينمائي ── */
   poster(ctx, spec, t, assets, sc){
@@ -317,12 +410,29 @@ const DESIGNS = {
     const { lt, inP } = sceneAlpha(sc, t, spec.motion);
     const i = (spec.scenes || []).indexOf(sc);
     const hasFoot = assets.video && spec.footage && spec.footage.src === 'upload';
-    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
-    if (hasFoot) {
+    const plan = (spec._plan || (spec._plan = shotPlan(spec)))[i] || null;
+    const prog = clamp(lt / Math.max(.2, sc.t1 - sc.t0));
+    const fr = FRAMING[plan ? plan.framing : 'wide'];
+    // انتقال بين اللقطات: سلايد أو ويب بدل القطع الجامد في كل مرة
+    const tr = plan ? plan.transition : 'punch';
+    const tIn = clamp(lt / 0.32);
+    let shiftX = 0;
+    if (tr === 'slide' && tIn < 1) shiftX = (1 - ease('outExpo', tIn)) * -W * 0.6;
+    if (tr === 'whip' && tIn < 1) shiftX = (1 - ease('outCubic', tIn)) * W * 0.35;
+    ctx.save();
+    if (shiftX) ctx.translate(shiftX, 0);
+    ctx.fillStyle = th.bg; ctx.fillRect(-W, 0, W * 3, H);
+    if (plan && plan.cutaway) {
+      drawCutaway(ctx, th, plan.kind, tIn, t);
+    } else if (hasFoot) {
       /* حديث مباشر: الفيديو بياخد الإطار كله (١٠٠٪) بقص لملء الشاشة،
          والنص في التلت السفلي على تعتيم محايد — مفيش شريط أخضر بياكل ثلث الإطار. */
-      const push = 1 + 0.03 * clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
-      dFoot(ctx, spec, t, assets, sc, { x: (1 - push) * W / 2, y: (1 - push) * H / 2, w: W * push, h: H * push, r: 0 });
+      // كاميرا: حجم اللقطة + دفع بطيء + نبضة على الكلمة المشددة
+      const em = (sc.emphasis || []).length && prog > 0.55 ? 1 + 0.05 * Math.sin(clamp((prog - 0.55) / 0.45) * Math.PI) : 1;
+      const s0 = fr.scale * (1 + fr.push * prog) * em;
+      const w0 = W * s0, h0 = H * s0;
+      const x0 = (W - w0) / 2, y0 = (H - h0) * fr.y;
+      dFoot(ctx, spec, t, assets, sc, { x: x0, y: y0, w: w0, h: h0, r: 0 });
       const g = ctx.createLinearGradient(0, H * 0.55, 0, H);
       g.addColorStop(0, 'rgba(0,0,0,0)');
       g.addColorStop(0.45, 'rgba(0,0,0,0.55)');
@@ -337,29 +447,28 @@ const DESIGNS = {
     const drift = Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI) * 10;
     ctx.fillText(String(i + 1).padStart(2, '0'), 64, 64 + drift);
     ctx.restore();
-    const boxY = hasFoot ? H * 0.60 : 150;
-    const box = { x: 72, y: boxY, w: W - 144, h: hasFoot ? 620 : 560 };
-    const cut = { head: sc.text, rest: '' };
-    const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 150, minSize: 64, weight: 800, family: FONTS.display, lineH: 1.06 });
+    const boxY = hasFoot ? H * 0.58 : 150;
+    const box = { x: 72, y: boxY, w: W - 144, h: hasFoot ? 660 : 560 };
+    /* كابشن كلمة-كلمة: الكلمات بتظهر مع نطقها، والكلمة المشددة بلون الأكسنت.
+       النص كامل ومش بيتقطع، والسطر بيتبني قدام عينه. */
+    const words = wordTimings(sc);
+    const revealed = words.filter(w => lt >= w.t0 - 0.02);
+    const shownText = revealed.length ? revealed.map(w => w.w).join(' ') : '';
+    if (typeof window !== 'undefined') window.__dbg = { lt: +lt.toFixed(2), words: words.length, revealed: revealed.length, shownText };
+    const f1 = fit(ctx, shownText || ' ', sc.emphasis, box, { maxSize: 132, minSize: 56, weight: 800, family: FONTS.display, lineH: 1.10 });
     const cy = box.y + box.h / 2;
     const life = clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
-    ctx.save(); ctx.globalAlpha = 1;
-    ctx.translate(W / 2, cy - 34 * life + Math.sin(life * Math.PI) * -8);
-    ctx.scale(1 + 0.035 * life, 1 + 0.035 * life);
+    ctx.save();
+    ctx.translate(W / 2, cy - 26 * life);
+    ctx.scale(1 + 0.02 * life, 1 + 0.02 * life);
     ctx.translate(-W / 2, -cy);
-    drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
+    if (shownText) drawLines(ctx, f1, W / 2, cy, th.ink, th.accent);
     ctx.restore();
     // شريط الأكسنت بيتكشف من اليمين
     const barP = clamp((lt - .12) / .5);
-    const sweep = 1 + 0.18 * Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI);
-    accentBar(ctx, W - 72 - 240 * sweep, cy + f1.lines.length * f1.size * 0.62 + 40, 240 * sweep, 10, th.accent, barP);
-    if (cut.rest) {
-      const rw = cut.rest.trim().split(/\s+/);
-      if (rw.length <= 8) {
-        const f2 = fit(ctx, cut.rest, [], { w: box.w * .8, h: 64 }, { maxSize: 38, minSize: 26, weight: 500, family: FONTS.text, lineH: 1.3 });
-        if (f2.lines.length === 1) drawLines(ctx, f2, W / 2, cy + f1.lines.length * f1.size * 0.62 + 96, hexA(th.ink, .8), th.accent);
-      }
-    }
+    const sweep = 1 + 0.18 * Math.sin(life * Math.PI);
+    accentBar(ctx, W - 72 - 240 * sweep, cy + Math.max(1, f1.lines.length) * f1.size * 0.62 + 40, 240 * sweep, 10, th.accent, barP);
+    ctx.restore();     // قفل انتقال اللقطة
   },
 
   /* ── مجلة: ورقي، عمود يمين، خط ماركر تحت الكلمات المهمة، والفيديو كارت مايل ── */
@@ -839,7 +948,7 @@ export function drawFrame(ctx, spec, t, assets = {}){
 }
 
 /* الخطوط لازم تكون محمّلة قبل أول قياس */
-export const __test = { fit, wrap, balanceLines, lineW };
+export const __test = { fit, wrap, balanceLines, lineW, wordTimings, shotPlan };
 
 export async function ensureFonts(){
   if (!document.fonts || !document.fonts.load) return;
@@ -849,5 +958,6 @@ export async function ensureFonts(){
     loads.push(document.fonts.load(`${w} 64px "IBM Plex Sans Arabic"`, 'أبجد').catch(() => null));
   }
   await Promise.all(loads);
+  _fitCache.clear();     // قياسات الخط بتتغيّر بعد تحميله، فبنمسح أي تنسيق محفوظ قبله
   try { await document.fonts.ready; } catch (e) {}
-       }
+     }
