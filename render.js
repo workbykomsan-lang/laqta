@@ -2,7 +2,8 @@
    مفيش Math.random ولا Date.now ولا أي حالة خارجية: نفس t = نفس البكسل. */
 
 import { FONTS } from './spec.js?v=202612122500';
-import { drawVisual, pickVisual, pickMeaningVisual } from './visuals.js?v=202612122500';
+import { drawVisual, pickVisual, pickMeaningVisual, BRANDS } from './visuals.js?v=202612122500';
+import { ICON_PATHS } from './icons-data.js?v=202612122044';
 
 export const W = 1080, H = 1920;
 
@@ -408,6 +409,106 @@ function drawCutaway(ctx, th, kind, p, t){
   ctx.restore();
 }
 
+
+/* ───────── كارت الكلمة: نظام واحد لكل الأشكال ─────────
+   سطح صلب، حواف ثابتة، ظل خفيف، العلامة بلون الماركة، والاسم تحتها.
+   نفس المقاس لكل الكروت: ٢٦٪ من عرض الإطار، وهامش ٥٪ على الأقل من كل ناحية. */
+function rrPath(ctx, x, y, w, h, r){
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function conceptGlyph(ctx, id, x, y, w, h, color){
+  ctx.save();
+  ctx.strokeStyle = color; ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(6, w * 0.06);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) * 0.34;
+  if (id === 'money') {
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.55); ctx.lineTo(cx, cy + r * 0.55); ctx.stroke();
+  } else if (id === 'growth') {
+    ctx.beginPath(); ctx.moveTo(cx - r, cy + r * 0.6); ctx.lineTo(cx - r * 0.2, cy - r * 0.3);
+    ctx.lineTo(cx + r * 0.25, cy + r * 0.15); ctx.lineTo(cx + r, cy - r * 0.8); ctx.stroke();
+  } else if (id === 'learn' || id === 'education') {
+    ctx.beginPath(); ctx.moveTo(cx - r, cy - r * 0.5); ctx.lineTo(cx, cy - r * 0.85); ctx.lineTo(cx + r, cy - r * 0.5);
+    ctx.lineTo(cx + r, cy + r * 0.55); ctx.lineTo(cx, cy + r * 0.9); ctx.lineTo(cx - r, cy + r * 0.55); ctx.closePath(); ctx.stroke();
+  } else if (id === 'work') {
+    ctx.beginPath(); rrPath(ctx, cx - r, cy - r * 0.45, r * 2, r * 1.25, r * 0.18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.45, cy - r * 0.45); ctx.lineTo(cx - r * 0.45, cy - r * 0.8);
+    ctx.lineTo(cx + r * 0.45, cy - r * 0.8); ctx.lineTo(cx + r * 0.45, cy - r * 0.45); ctx.stroke();
+  } else if (id === 'social' || id === 'audience') {
+    ctx.beginPath(); ctx.arc(cx, cy - r * 0.35, r * 0.42, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy + r * 0.95, r * 0.8, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  } else if (id === 'media' || id === 'video') {
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.6, cy - r * 0.8); ctx.lineTo(cx + r * 0.85, cy);
+    ctx.lineTo(cx - r * 0.6, cy + r * 0.8); ctx.closePath(); ctx.fill();
+  } else if (id === 'web') {
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.45, r, 0, 0, 6.2832); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.7, 0, 6.2832); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawWordCard(ctx, vis, box, th, alpha){
+  const { x, y, w } = box;
+  const h = w;
+  const rad = w * 0.12;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // ظل ناعم
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 36;
+  ctx.shadowOffsetY = 14;
+  ctx.fillStyle = th.panel || '#033A26';
+  rrPath(ctx, x, y, w, h, rad); ctx.fill();
+  ctx.restore();
+  // حد رقيق بلون الأكسنت
+  ctx.strokeStyle = hexA(th.accent, 0.28);
+  ctx.lineWidth = 3;
+  rrPath(ctx, x + 1.5, y + 1.5, w - 3, h - 3, rad); ctx.stroke();
+  // العلامة
+  const pad = w * 0.17;
+  const labelH = w * 0.2;
+  const mx = x + pad, my = y + pad * 0.9, mw = w - pad * 2, mh = h - pad * 1.9 - labelH;
+  if (vis.kind === 'brand') {
+    const path = ICON_PATHS[vis.id];
+    const col = (BRANDS[vis.id] && BRANDS[vis.id].color) || th.accent;
+    if (path) {
+      ctx.save();
+      ctx.translate(mx, my);
+      const sc = Math.min(mw, mh) / 24;
+      ctx.scale(sc, sc);
+      ctx.fillStyle = col;
+      try { ctx.fill(new Path2D(path)); } catch (e) {}
+      ctx.restore();
+    }
+  } else {
+    conceptGlyph(ctx, vis.id, mx, my, mw, mh, th.accent);
+  }
+  // الاسم تحت العلامة، نفس الوزن في كل الكروت
+  const label = String(vis.label || '').slice(0, 18);
+  if (label) {
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    setFont(ctx, Math.round(w * 0.105), 700, th.text || 'IBM Plex Sans Arabic');
+    ctx.fillStyle = th.ink;
+    ctx.fillText(label, x + w / 2, y + h - pad * 0.85 - labelH * 0.15);
+  }
+  ctx.restore();
+}
+
 const DESIGNS = {
   /* ── سينما: الفيديو ياخد الشاشة، والعنوان يبقى ملصق سينمائي ── */
   poster(ctx, spec, t, assets, sc){
@@ -444,23 +545,33 @@ const DESIGNS = {
       g.addColorStop(1, 'rgba(0,0,0,0.82)');
       ctx.fillStyle = g; ctx.fillRect(0, H * 0.55, W, H * 0.45);
     }
-    /* الشكل اللي بيطلع مع الكلمة: بيظهر على نطقها بالظبط ويختفي قبل الجملة اللي بعدها.
-       مكانه التلت العلوي، بعيد عن وشه وعن الكابشن. */
+    /* كارت الكلمة: بيظهر على نطقها، في الركن البعيد عن وشه، وبهامش ٥٪ من كل ناحية.
+       الحركة: ظهور ٢٠٠ مللي، ثبات، وخروج ١٥٠ مللي — من غير تنطيط. */
     if (sc.visual && hasFoot) {
       const at = Number(sc.visual.at) || sc.t0;
       const life = t - at;
-      const HOLD = 1.35, IN = 0.24, OUT = 0.25;
-      if (life >= -0.02 && life <= HOLD + OUT) {
-        const pIn = clamp((life + 0.02) / IN);
+      const IN = 0.20, HOLD = 1.25, OUT = 0.15;
+      if (life >= 0 && life <= HOLD + OUT) {
+        const pIn = clamp(life / IN);
         const pOut = life > HOLD ? clamp((life - HOLD) / OUT) : 0;
-        const pop = pIn * (1 - pOut);
-        if (pop > 0.02) {
-          const w = 360;
-          ctx.save();
-          ctx.globalAlpha = Math.min(1, pop * 1.4);
-          drawVisual(ctx, sc.visual.vis, { x: W - w - 70, y: H * 0.12 - (1 - pop) * 22, w, h: 320 }, th, pop);
-          ctx.restore();
-        }
+        const eIn = ease('outCubic', pIn);
+        const alpha = eIn * (1 - pOut);
+        const scale = 0.92 + 0.08 * eIn;
+        /* الكارت في ركن علوي: الوش في النص، فالركن هو أضمن مكان مفيش فيه وش.
+           لو اللقطة قريبة، الكارت بيصغر شوية عشان يفضل في الركن. */
+        const close = !!(plan && plan.framing === 'close');
+        const cw = W * (close ? 0.19 : 0.22);
+        const margin = W * 0.05;
+        /* الافتراضي يمين عشان رقم المشهد في الركن الشمال — مفيش تصادم */
+        const leftSide = (typeof window !== 'undefined' && /[?&]side=left/.test(location.search));
+        const cxp = leftSide ? margin : W - cw - margin;
+        const cyp = H * 0.055;
+        ctx.save();
+        ctx.translate(cxp + cw / 2, cyp + cw / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-(cxp + cw / 2), -(cyp + cw / 2));
+        drawWordCard(ctx, sc.visual.vis, { x: cxp, y: cyp, w: cw }, th, alpha);
+        ctx.restore();
       }
     }
     // رقم المشهد كبير ومفرّغ في الركن
@@ -988,4 +1099,4 @@ export async function ensureFonts(){
   await Promise.all(loads);
   _fitCache.clear();     // قياسات الخط بتتغيّر بعد تحميله، فبنمسح أي تنسيق محفوظ قبله
   try { await document.fonts.ready; } catch (e) {}
-       }
+  }
