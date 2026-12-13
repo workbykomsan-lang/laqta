@@ -1,18 +1,18 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132000';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132000';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132000';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132000';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132000';
-import { probeAudio, describeAudio } from './probe.js?v=202612132000';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132000';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132000';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132000';
-import { probeDevice, probeLine } from './hevc.js?v=202612132000';
-import { demuxMp4 } from './mp4demux.js?v=202612132000';
-import { VideoFrames } from './videodecode.js?v=202612132000';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132000';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132010';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132010';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132010';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132010';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132010';
+import { probeAudio, describeAudio } from './probe.js?v=202612132010';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132010';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132010';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132010';
+import { probeDevice, probeLine } from './hevc.js?v=202612132010';
+import { demuxMp4 } from './mp4demux.js?v=202612132010';
+import { VideoFrames } from './videodecode.js?v=202612132010';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132010';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -206,6 +206,8 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
         state.paintAt = async (t) => {
           const fr = await src.frameFor(t);
           if (fr) ccx.drawImage(fr, 0, 0, cv.width, cv.height);
+          state.decodeAt = t;
+          state.decodeDur = info.duration || 0;
           if (SL.el && !SL.el.hidden) SL.set(null, 'بنفك الفيديو… ' + t.toFixed(1) + ' من ' + (info.duration || 0).toFixed(1) + ' ث');
         };
         await state.paintAt(Math.min(0.2, (info.duration || 1) / 2));
@@ -1902,8 +1904,12 @@ $('export').addEventListener('click', async () => {
     const res = await exportVideo(state.spec, { video: state.paintAt ? null : state.video, paintAt: state.paintAt || null, frameCanvas: state.paintAt ? state.video : null, audio, audioPcm: state.voice, audioSampleRate: 24000, cuts: state.spec.footage && state.spec.footage.cuts || null }, {
       onProgress: (f, label) => {
         $('bar').style.width = Math.round(f * 100) + '%';
-        $('export-msg').textContent = label + ' — ' + Math.round(f * 100) + '%';
-        SL.set(f, 'بنجهّز الريل…');
+        /* سطر الفك بيبان مع التصدير: القراءة من الفيديو بتشتغل، مش واقف */
+        const dec = state.paintAt && state.decodeDur
+          ? ' · فك الفيديو ' + (state.decodeAt || 0).toFixed(1) + ' من ' + state.decodeDur.toFixed(1) + ' ث'
+          : '';
+        $('export-msg').textContent = label + dec + ' — ' + Math.round(f * 100) + '%';
+        SL.set(f, 'بنجهّز الريل…' + dec);
       },
     });
     const name = 'laqta-' + (state.spec.meta.title || 'reel').replace(/[^\u0621-\u064A0-9A-Za-z]+/g, '-').slice(0, 30) + '.' + res.ext;
