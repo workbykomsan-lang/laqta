@@ -4,7 +4,7 @@
    مسارين للإطارات: بدون فيديو = إطار-بإطار حتمي؛ مع فيديو المستخدم = تسجيل بالزمن الحقيقي. */
 
 import { Muxer, ArrayBufferTarget } from './mp4-muxer.mjs';
-import { drawFrame, W, H } from './render.js?v=202612122044';
+import { drawFrame, W, H } from './render.js?v=202612122200';
 
 const CODECS = [
   'avc1.640028', // High 4.0
@@ -97,7 +97,9 @@ export async function exportVideo(spec, assets, hooks = {}){
       const fin = (m) => { if (!done) { done = true; res(m || null); } };
       if (typeof v.requestVideoFrameCallback === 'function') v.requestVideoFrameCallback((now, meta) => fin(meta));
       else requestAnimationFrame(() => fin(null));
-      setTimeout(() => fin(null), 2000);   // حرس لو الفيديو وقف
+      /* حرس قصير: لو المتصفح بيوقف نداءات الفريم (تاب في الخلفية أو هيدلس)،
+         منستناش ثانيتين لكل فريم — بنكمّل بالساعة وبنرسم اللي موجود. */
+      setTimeout(() => fin(null), 60);
     });
 
     let emitted = 0, lastT = -1;
