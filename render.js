@@ -316,15 +316,18 @@ const DESIGNS = {
     const th = spec.theme;
     const { lt, inP } = sceneAlpha(sc, t, spec.motion);
     const i = (spec.scenes || []).indexOf(sc);
-    const state = ['full', 'half', 'off'][i % 3];
+    const hasFoot = assets.video && spec.footage && spec.footage.src === 'upload';
     ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
-    if (state === 'full') {
-      // الفيديو بيفضل بلونه: مفيش أي صبغة فوقه، والنص بيقعد على شريط جرافيك تحته
-      const push = 1 + 0.02 * clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
+    if (hasFoot) {
+      /* حديث مباشر: الفيديو بياخد الإطار كله (١٠٠٪) بقص لملء الشاشة،
+         والنص في التلت السفلي على تعتيم محايد — مفيش شريط أخضر بياكل ثلث الإطار. */
+      const push = 1 + 0.03 * clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
       dFoot(ctx, spec, t, assets, sc, { x: (1 - push) * W / 2, y: (1 - push) * H / 2, w: W * push, h: H * push, r: 0 });
-    } else if (state === 'half') {
-      dFoot(ctx, spec, t, assets, sc, { x: 0, y: H * 0.44, w: W, h: H * 0.56, r: 0 });
-      ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H * 0.44);
+      const g = ctx.createLinearGradient(0, H * 0.55, 0, H);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+      g.addColorStop(1, 'rgba(0,0,0,0.82)');
+      ctx.fillStyle = g; ctx.fillRect(0, H * 0.55, W, H * 0.45);
     }
     // رقم المشهد كبير ومفرّغ في الركن
     ctx.save();
@@ -334,15 +337,9 @@ const DESIGNS = {
     const drift = Math.sin(clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0)) * Math.PI) * 10;
     ctx.fillText(String(i + 1).padStart(2, '0'), 64, 64 + drift);
     ctx.restore();
-    if (state === 'full') {
-      // شريط جرافيك صلب تحت الفيديو: بيحمي النص من غير ما يغيّر لون الفيديو
-      const bandTop = H * 0.56;
-      ctx.fillStyle = th.bg; ctx.fillRect(0, bandTop, W, H - bandTop);
-      ctx.fillStyle = th.accent; ctx.fillRect(0, bandTop, W, 10);
-    }
-    const boxY = state === 'full' ? H * 0.56 : 150;
-    const box = { x: 72, y: boxY, w: W - 144, h: state === 'full' ? 640 : 560 };
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const boxY = hasFoot ? H * 0.60 : 150;
+    const box = { x: 72, y: boxY, w: W - 144, h: hasFoot ? 620 : 560 };
+    const cut = { head: sc.text, rest: '' };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 150, minSize: 64, weight: 800, family: FONTS.display, lineH: 1.06 });
     const cy = box.y + box.h / 2;
     const life = clamp((t - sc.t0) / Math.max(.3, sc.t1 - sc.t0));
@@ -381,7 +378,7 @@ const DESIGNS = {
     ctx.restore();
     const colW = W * 0.60;
     const box = { x: W - 96 - colW, y: 300, w: colW, h: 900 };
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const cut = { head: sc.text, rest: '' };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 104, minSize: 46, weight: 700, family: FONTS.display, lineH: 1.22 });
     const lh = f1.size * f1.lineH;
     const total = f1.lines.length * lh;
@@ -420,7 +417,7 @@ const DESIGNS = {
     ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
     dFoot(ctx, spec, t, assets, sc, { x: 0, y: 0, w: W, h: H * 0.58, r: 0 });
     ctx.fillStyle = th.bg; ctx.fillRect(0, H * 0.58, W, H * 0.42);
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const cut = { head: sc.text, rest: '' };
     const words = (cut.head || sc.text).split(/\s+/);
     const stripH = 190;
     const y = H * 0.58 - stripH / 2;
@@ -478,7 +475,7 @@ const DESIGNS = {
       ctx.fillStyle = hexA(th.accent, .22); ctx.fillRect(sx, 0, sw, H * 0.62);
       ctx.restore();
     }
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const cut = { head: sc.text, rest: '' };
     const box = { x: 80, y: H * 0.66, w: W - 160, h: 520 };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 128, minSize: 54, weight: 800, family: FONTS.display, lineH: 1.1 });
     const zoom = 1 + 0.06 * (1 - ease('outExpo', clamp(lt / .5))) + 0.012 * clamp(lt / Math.max(.3, sc.t1 - sc.t0));
@@ -509,7 +506,7 @@ const DESIGNS = {
     ctx.globalAlpha = clamp(bp);
     ctx.fillText(String(i + 1).padStart(2, '0'), 72, 40);
     ctx.restore();
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const cut = { head: sc.text, rest: '' };
     const box = { x: 72, y: 360, w: W - 144, h: 620 };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 110, minSize: 48, weight: 700, family: FONTS.display, lineH: 1.16 });
     drawLines(ctx, f1, W / 2, box.y + box.h / 2, th.ink, th.accent);
@@ -547,7 +544,7 @@ const DESIGNS = {
     if (assets.video && spec.footage && spec.footage.src === 'upload') {
       dFoot(ctx, spec, t, assets, sc, { x: cx + 18, y: cy + 18, w: cw - 36, h: chh - 36, r: 52 });
     }
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const cut = { head: sc.text, rest: '' };
     const box = { x: 110, y: 1000, w: W - 220, h: 560 };
     const f1 = fit(ctx, cut.head, sc.emphasis, box, { maxSize: 108, minSize: 46, weight: 700, family: FONTS.display, lineH: 1.24 });
     const p = ease('outCubic', clamp((lt - .1) / .55));
@@ -677,7 +674,7 @@ function drawScene(ctx, sc, spec, t, assets){
     const f1 = fit(ctx, rest, sc.emphasis, { w: box.w, h: box.h - 320 }, { maxSize: 74, minSize: 34, weight: 600, family: FONTS.text, lineH: 1.4 });
     textBottom = drawLines(ctx, f1, cxText, cy + 170, th.ink, th.accent);
   } else if (sc.type === 'cta') {
-    const cut = splitHeadline(sc.text, sc.emphasis);
+    const cut = { head: sc.text, rest: '' };
     const f1 = fit(ctx, cut.head, sc.emphasis, { w: box.w - 60, h: box.h * (cut.rest ? .5 : .7) }, { maxSize: 92, minSize: 44, weight: 700, family: FONTS.display, lineH: 1.24 });
     textBottom = drawLines(ctx, f1, cxText, cy - (cut.rest ? 60 : 0), th.ink, th.accent);
     if (cut.rest) {
@@ -801,7 +798,10 @@ export function drawFrame(ctx, spec, t, assets = {}){
   const th = spec.theme;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, W, H);
+  ctx.clearRect(0, 0, ctx.canvas ? ctx.canvas.width : W, ctx.canvas ? ctx.canvas.height : H);
+  // معاينة بدقة أقل (٦٠٦×١٠٧٨) بنفس إحداثيات ١٠٨٠×١٩٢٠ — عشان المعاينة تمشي ٦٠ فريم على موبايل متوسط
+  const pv = Number(assets && assets.scale) || 1;
+  if (pv !== 1) ctx.scale(pv, pv);
 
   const scenes = Array.isArray(spec.scenes) ? spec.scenes : [];
   if (!scenes.length) {
