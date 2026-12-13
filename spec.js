@@ -1,7 +1,7 @@
 /* spec.js — المواصفات: المخطط، المحلّل الحتمي (بدون أي موديل)، وأوامر الشات.
    نفس السكريبت + نفس الخيارات = نفس المواصفات، كل مرة. */
 
-import { pickVisual, pickMeaningVisual, CONCEPTS, BRANDS, UI_SHAPES } from './visuals.js?v=202612122044';
+import { pickVisual, pickMeaningVisual, CONCEPTS, BRANDS, UI_SHAPES } from './visuals.js?v=202612122200';
 
 export const VERSION = '1.0';
 
@@ -186,6 +186,111 @@ export function normVisual(v){
     return normVisual(String(v.id));
   }
   return undefined;
+}
+
+/* ───────── محرك الكابشن الجديد ─────────
+   بنقسّم على الجُمل (ترقيم + روابط كلام) مش بعدد كلمات أعمى،
+   وبنوزّع الزمن جوه الجملة على طول الكلمات، وبندمج أي مشهد قصير جدًا،
+   ومفيش جملة تتقطع في نصّها. */
+const AR_DANGLE = /^(في|فى|من|على|علي|عن|مع|بعد|قبل|بين|عند|حتى|خلال|أو|او|و|ثم|لكن|أن|ان|إن|اللي|الذي|التي|زي|زى|عشان|علشان|غير|كل|بعض|أي|اي|دا|ده|دي)$/;
+const CONNECT = /^(وبعد|وبعدين|بعد|بعدين|وعشان|عشان|علشان|ولما|لما|وبكده|بكده|وبس|وخلاص|خلاص|طيب|يعني|المهم)$/;
+function phraseWords(text){
+  // نقاط القطع: ترقيم، أو رابط كلام في أوله
+  const words = String(text).replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
+  const groups = []; let cur = [];
+  const flush = () => { if (cur.length) { groups.push(cur); cur = []; } };
+  for (const w of words) {
+    const clean = w.replace(/[^\u0621-\u064A\w]/g,'');
+    if (cur.length >= 2 && CONNECT.test(clean)) flush();
+    cur.push(w);
+    if (/[.؟!]$/.test(w)) flush();
+  }
+  flush();
+  return groups;
+}
+function splitGroup(group, maxWords){
+  // مجموعة أطول من المسموح: نقسمها عند أقرب كلمة مكمّلة للمعنى
+  const out = [];
+  let cur = group.slice();
+  while (cur.length > maxWords) {
+    let cut = maxWords;
+    // نمدّ أو نقصّر لحد ما الكلمة اللي قبل القطع مش معلّقة
+    const ok = (i) => {
+      const w = String(cur[i] || '').replace(/[^\u0621-\u064A\w]/g,'');
+      return w && !AR_DANGLE.test(w);
+    };
+    while (cut > 2 && !ok(cut - 1)) cut--;
+    if (cut <= 2) cut = Math.min(maxWords, cur.length);
+    out.push(cur.slice(0, cut));
+    cur = cur.slice(cut);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+export function specFromSpeech(segs, opts = {}){
+  const mood = MOODS[opts.mood] ? opts.mood : 'bold';
+  const m = MOODS[mood];
+  const maxWords = Math.max(3, Math.min(9, Number(opts.maxWords) || 7));
+  const minScene = Math.max(0.3, Number(opts.minScene) || 0.6);
+  const list = (segs || [])
+    .map(x => ({ t0: Number(x && x.t0) || 0, t1: Number(x && x.t1) || 0, text: clean(x && x.text) }))
+    .filter(x => x.text && x.t1 > x.t0);
+  if (!list.length) throw new Error('مفيش كلام مفهوم في الفيديو');
+
+  // كل مقطع: جُمل → مجموعات كلمات → توزيع زمني بطول الكلمات
+  const raw = [];
+  for (const seg of list) {
+    const dur = Math.max(0.2, seg.t1 - seg.t0);
+    const groups = [];
+    for (const g of phraseWords(seg.text)) groups.push(...splitGroup(g, maxWords));
+    const weights = groups.map(g => g.join(' ').replace(/\s/g,'').length + g.length);
+    const totalW = weights.reduce((a,b)=>a+b,0) || 1;
+    let t = seg.t0;
+    groups.forEach((g, i) => {
+      const d = Math.max(0.35, dur * (weights[i] / totalW));
+      raw.push({ t0: +t.toFixed(3), t1: +(t + d).toFixed(3), text: g.join(' ') });
+      t += d;
+    });
+  }
+  // دمج أي مشهد أقصر من الحد مع اللي قبله (أو اللي بعده لو هو الأول)
+  const merged = [];
+  for (const r of raw) {
+    const prev = merged[merged.length - 1];
+    const tooShort = (r.t1 - r.t0) < minScene || words(r.text).length < 2;
+    if (prev && tooShort) {
+      prev.text = (prev.text + ' ' + r.text).trim();
+      prev.t1 = Math.max(prev.t1, r.t1);
+    } else merged.push({ ...r });
+  }
+  // لو الأول قصير جدًا، ندمجه في اللي بعده
+  if (merged.length > 1 && (merged[0].t1 - merged[0].t0) < minScene) {
+    merged[1].t0 = merged[0].t0;
+    merged[1].text = merged[0].text + ' ' + merged[1].text;
+    merged.shift();
+  }
+
+  const theme = {
+    bg: PALETTE.green, ink: PALETTE.cream, accent: PALETTE.yellow, accent2: '#5BE49B',
+    display: 'Changa', text: 'IBM Plex Sans Arabic',
+  };
+  const scenes = merged.map((x, i) => {
+    const type = detectType(x.text, i, merged.length, words(x.text).length);
+    return {
+      id: 's' + (i + 1), t0: x.t0, t1: x.t1, type, text: x.text,
+      kicker: type === 'hook' ? 'HOOK' : type === 'cta' ? 'CTA' : '',
+      emphasis: pickEmphasis(x.text),
+      bg: BACKGROUNDS[i % BACKGROUNDS.length],
+    };
+  });
+  const dur = scenes.length ? scenes[scenes.length - 1].t1 : 0;
+  return normalize({
+    version: VERSION,
+    meta: { title: clean(merged[0].text).slice(0, 48), fps: 30, w: 1080, h: 1920, duration: +dur.toFixed(3) },
+    theme,
+    motion: { mood, ease: m.ease, inDur: m.inDur, outDur: m.outDur, stagger: m.stagger, scale: m.scale, tracking: m.tracking, rule: m.rule },
+    footage: { src: 'none', layout: 'bottom', zoom: 115, start: 0, scope: 'all' },
+    scenes,
+  });
 }
 
 export function specFromSegments(segs, opts = {}){
