@@ -1,18 +1,18 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132010';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132010';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132010';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132010';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132010';
-import { probeAudio, describeAudio } from './probe.js?v=202612132010';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132010';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132010';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132010';
-import { probeDevice, probeLine } from './hevc.js?v=202612132010';
-import { demuxMp4 } from './mp4demux.js?v=202612132010';
-import { VideoFrames } from './videodecode.js?v=202612132010';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132010';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132020';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132020';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132020';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132020';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132020';
+import { probeAudio, describeAudio } from './probe.js?v=202612132020';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132020';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132020';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132020';
+import { probeDevice, probeLine } from './hevc.js?v=202612132020';
+import { demuxMp4 } from './mp4demux.js?v=202612132020';
+import { VideoFrames } from './videodecode.js?v=202612132020';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132020';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -213,6 +213,9 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
         await state.paintAt(Math.min(0.2, (info.duration || 1) / 2));
         loaded = { ok: true, duration: info.duration, decoded: true };
         state.footageBroken = false;
+        /* الملف بيتقرا فعلاً على الجهاز: نشيل أي تحذير قديم اتكتب قبل ما نفك */
+        if ($('footage-info')) $('footage-info').textContent = 'الفيديو اتقري على جهازك (' + (info.width || '') + '×' + (info.height || '') + '، ' + (info.duration || 0).toFixed(1) + ' ث).';
+        if ($('export-msg')) { $('export-msg').className = 'msg'; $('export-msg').textContent = ''; }
       }
     }
     /* الصوت بيتفك قبل أي حاجة تانية: القص والكابشن الاتنين بيعتمدوا عليه،
