@@ -444,6 +444,25 @@ const DESIGNS = {
       g.addColorStop(1, 'rgba(0,0,0,0.82)');
       ctx.fillStyle = g; ctx.fillRect(0, H * 0.55, W, H * 0.45);
     }
+    /* الشكل اللي بيطلع مع الكلمة: بيظهر على نطقها بالظبط ويختفي قبل الجملة اللي بعدها.
+       مكانه التلت العلوي، بعيد عن وشه وعن الكابشن. */
+    if (sc.visual && hasFoot) {
+      const at = Number(sc.visual.at) || sc.t0;
+      const life = t - at;
+      const HOLD = 1.35, IN = 0.24, OUT = 0.25;
+      if (life >= -0.02 && life <= HOLD + OUT) {
+        const pIn = clamp((life + 0.02) / IN);
+        const pOut = life > HOLD ? clamp((life - HOLD) / OUT) : 0;
+        const pop = pIn * (1 - pOut);
+        if (pop > 0.02) {
+          const w = 360;
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, pop * 1.4);
+          drawVisual(ctx, sc.visual.vis, { x: W - w - 70, y: H * 0.12 - (1 - pop) * 22, w, h: 320 }, th, pop);
+          ctx.restore();
+        }
+      }
+    }
     // رقم المشهد كبير ومفرّغ في الركن
     ctx.save();
     ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -969,4 +988,4 @@ export async function ensureFonts(){
   await Promise.all(loads);
   _fitCache.clear();     // قياسات الخط بتتغيّر بعد تحميله، فبنمسح أي تنسيق محفوظ قبله
   try { await document.fonts.ready; } catch (e) {}
-}
+       }
