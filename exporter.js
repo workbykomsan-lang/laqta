@@ -175,7 +175,8 @@ export async function exportVideo(spec, assets, hooks = {}){
   const cfg = await pickCodec(fps, bitrate, size);
   const chosen = null;
   const { canvas, ctx } = makeCanvas(size);
-  const drawAssets = { ...(assets || {}), scale: size.w / W };
+  const drawAssets = { ...(assets || {}), scale: size.w / W,
+    video: (assets && (assets.frameCanvas || assets.video)) || null };
   try { window.__encInfo = { w: size.w, h: size.h, codec: cfg && cfg.codec, hw: cfg && cfg.hardwareAcceleration, probeMs: chosen && chosen.msPerFrame, projectedSec: chosen && chosen.projected ? +(chosen.projected/1000).toFixed(1) : null, fps, budget: 20000 }; } catch (e) {}
   onProgress(0, `تصدير ${size.w}×${size.h}`);
 
@@ -275,11 +276,13 @@ export async function exportVideo(spec, assets, hooks = {}){
 
   /* ── 2 · WebCodecs بدون فيديو: إطار-بإطار حتمي ── */
   if (cfg) {
+    const paint = (assets && typeof assets.paintAt === 'function') ? assets.paintAt : null;
     const { enc, muxer, getErr, addAudio } = makeEncoder(cfg, fps, assets && assets.audio, size);
     const step = 1e6 / fps;
     for (let i = 0; i < total; i++) {
       if (hooks.shouldStop && hooks.shouldStop()) { try { enc.close(); } catch (e) {} throw new Error('اتوقف التصدير'); }
       if (getErr()) throw getErr();
+      if (paint) { try { await paint(i / fps); } catch (e) {} }
       drawFrame(ctx, spec, i / fps, drawAssets);
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * step), duration: Math.round(step) });
       enc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
