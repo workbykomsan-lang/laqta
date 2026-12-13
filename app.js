@@ -1,19 +1,19 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132035';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132035';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132035';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132035';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132035';
-import { probeAudio, describeAudio } from './probe.js?v=202612132035';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132035';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132035';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132035';
-import { probeDevice, probeLine } from './hevc.js?v=202612132035';
-import { demuxMp4 } from './mp4demux.js?v=202612132035';
-import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132035';
-import { VideoFrames } from './videodecode.js?v=202612132035';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132035';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132040';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132040';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132040';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132040';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132040';
+import { probeAudio, describeAudio } from './probe.js?v=202612132040';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132040';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132040';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132040';
+import { probeDevice, probeLine } from './hevc.js?v=202612132040';
+import { demuxMp4 } from './mp4demux.js?v=202612132040';
+import { pickMeaningVisual, pickVisual } from './visuals.js?v=202612132040';
+import { VideoFrames } from './videodecode.js?v=202612132040';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132040';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -902,6 +902,40 @@ function drawThumb(canvas, th){
 
 
 /* شكل واحد على الأكثر في كل مشهد، على زمن الكلمة اللي جابته، ومش نفس الشكل ورا بعضه */
+
+/* كلمة معنى → أيقونة. الأيقونات مرسومة على شبكة ٢٤ بنفس سُمك الخط.
+   لو الكلمة ملهاش أيقونة، مفيش كارت أصلًا (مفيش شكل احتياطي). */
+const CONCEPTS_AR = [
+  { id: 'web',     w: ['موقع', 'ويب سايت', 'ويبسايت', 'صفحة', 'لينك', 'رابط', 'website', 'site', 'web'] },
+  { id: 'money',   w: ['فلوس', 'سعر', 'اسعار', 'اشتراك', 'جنيه', 'دولار', 'مبلغ', 'ربح', 'دخل', 'price', 'money', 'cost'] },
+  { id: 'video',   w: ['فيديو', 'فيديوهات', 'ريل', 'مقطع', 'video', 'reel', 'clip'] },
+  { id: 'people',  w: ['متابعين', 'متابعة', 'جمهور', 'ناس', 'اشخاص', 'أشخاص', 'فولو', 'followers', 'follow'] },
+  { id: 'work',    w: ['شغل', 'مشروع', 'عميل', 'عملاء', 'شركة', 'work', 'project', 'client'] },
+  { id: 'learn',   w: ['تعليم', 'كورس', 'درس', 'اتعلم', 'course', 'learn', 'كتاب'] },
+  { id: 'shop',    w: ['شراء', 'اشتري', 'سلة', 'اوردر', 'buy', 'shop', 'order'] },
+  { id: 'message', w: ['رسالة', 'رسائل', 'كومنت', 'تعليق', 'message', 'comment', 'reply'] },
+  { id: 'mobile',  w: ['موبايل', 'هاتف', 'تليفون', 'phone', 'mobile'] },
+  { id: 'growth',  w: ['نمو', 'زيادة', 'اكتر', 'أكتر', 'ضعف', 'growth', 'increase'] },
+  { id: 'done',    w: ['خلص', 'جاهز', 'تم', 'done', 'ready', 'finish'] },
+  { id: 'time',    w: ['وقت', 'ساعة', 'ميعاد', 'time', 'hour', 'schedule'] },
+];
+const CONCEPT_LABEL = {
+  web: 'موقع', money: 'فلوس', video: 'فيديو', people: 'متابعين', work: 'شغل',
+  learn: 'تعليم', shop: 'شراء', message: 'رسائل', mobile: 'موبايل',
+  growth: 'نمو', done: 'خلص', time: 'وقت',
+};
+const normWord = (s) => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[^\u0621-\u064A\u0660-\u0669A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+function conceptForWord(text){
+  const t = ' ' + normWord(text) + ' ';
+  for (const row of CONCEPTS_AR) {
+    for (const w of row.w) {
+      const nw = normWord(w);
+      if (nw && t.indexOf(' ' + nw + ' ') > -1) return row.id;
+    }
+  }
+  return null;
+}
+
 function attachSceneVisuals(spec){
   if (!spec || !Array.isArray(spec.scenes)) return spec;
   let prev = '';
@@ -915,9 +949,23 @@ function attachSceneVisuals(spec){
     for (let i = 0; i < words.length && !found; i++) {
       const two = i + 1 < words.length ? words[i] + ' ' + words[i + 1] : '';
       const v = pickVisual(words[i]) || (two ? pickVisual(two) : null);
-      if (v) found = { vis: v, i };
+      if (v) {
+        /* أشكال الواجهات من visuals.js بنحوّلها لأيقونات الكارت عندنا */
+        if (v.kind === 'ui') {
+          const map = { browser: 'web', chat: 'message', phone: 'mobile', dashboard: 'web', table: 'growth' };
+          const id = map[v.id];
+          if (id) found = { vis: { kind: 'concept', id, label: CONCEPT_LABEL[id] || '' }, i };
+        } else found = { vis: v, i };
+      }
     }
-    /* مفيش ماركة: نجيب مفهوم من كلمة معنى (مش من أول كلمة في الجملة) */
+    /* مفيش ماركة: نشوف كلمة معنى عندها أيقونة حقيقية */
+    if (!found) {
+      for (let i = 0; i < words.length && !found; i++) {
+        const id = conceptForWord(words[i]) || (i + 1 < words.length ? conceptForWord(words[i] + ' ' + words[i + 1]) : null);
+        if (id) found = { vis: { kind: 'concept', id, label: CONCEPT_LABEL[id] || '' }, i };
+      }
+    }
+    /* وبعدها المفهوم العام من visuals.js */
     if (!found) {
       for (let i = 0; i < words.length && !found; i++) {
         const w = words[i];
@@ -2011,4 +2059,4 @@ $('export').addEventListener('click', async () => {
   if (!state.spec && !$('script').value) { /* المستخدم يكتب */ }
 })();
 
-window.LAQTA = { state, parseScript, applyCommand, normalize, drawAt, go, exportPNG, renderTemplates };
+window.LAQTA = { state, parseScript, applyCommand, normalize, drawAt, go, exportPNG, renderTemplates, attachVisuals: attachSceneVisuals, renderSpec };
