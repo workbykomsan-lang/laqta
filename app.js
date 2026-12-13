@@ -1,14 +1,14 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131940';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131940';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132030';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132030';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122500';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122500';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122500';
 import { probeAudio, describeAudio } from './probe.js?v=202612122500';
 import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122500';
 import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122500';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131940';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132030';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122500';
 
 const $ = id => document.getElementById(id);
@@ -205,8 +205,17 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     }
     if (msg) { msg.className = 'msg'; msg.textContent = 'بسمع كلامك عشان أعمل المشاهد من اللي بتقوله…'; }
     SL.set(0.27, 'بسمع كلامك…');
-    const tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; },
-      p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; SL.set(0.27 + 0.58 * p, 'بسمع كلامك…'); });
+    const cached = getCachedTranscript(f);
+    let tr;
+    if (cached) {
+      tr = { text: cached.text, segments: cached.segments };
+      SL.set(0.85, 'بسمع كلامك…');
+      if (msg) msg.textContent = 'بسمع كلامك… (نفس الملف اتسمع قبل كده، بنستخدم نفس النص)';
+    } else {
+      tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; },
+        p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; SL.set(0.27 + 0.58 * p, 'بسمع كلامك…'); });
+      putCachedTranscript(f, tr);
+    }
     state.transcript = tr.text || tr.segments.map(x => x.text).join(' ');
     state.speechSegs = (tr.segments || []).map(x => ({ t0: +x.t0.toFixed(3), t1: +x.t1.toFixed(3), text: x.text }));
     /* الترتيب: بنقص السكتات الأول على الصوت والزمن، وبعدين بنبني الكابشن
@@ -357,6 +366,30 @@ async function transcribeClip(file, sayRaw, onBar){
   } finally {
     clearInterval(tick);
   }
+}
+
+/* ───────── تثبيت النص ─────────
+   نفس الملف لازم يطلع نفس الكلام في كل مرة. بنخزّن النص مرتبط ببصمة الملف
+   (الاسم + الحجم + وقت التعديل) وبندرأ منه، فإعادة الرفع أو إعادة الرندر مش
+   بتغيّر الكابشن. وبنطلب من الخدمة temperature 0 كمان. */
+const TR_CACHE_KEY = 'laqta.transcript.v1';
+function clipFingerprint(f){
+  return [f.name || 'clip', f.size || 0, f.lastModified || 0].join('|');
+}
+function readTrCache(){
+  try { return JSON.parse(localStorage.getItem(TR_CACHE_KEY) || '{}'); } catch (e) { return {}; }
+}
+function getCachedTranscript(f){
+  try { const c = readTrCache()[clipFingerprint(f)]; return c && c.segments && c.segments.length ? c : null; } catch (e) { return null; }
+}
+function putCachedTranscript(f, tr){
+  try {
+    const all = readTrCache();
+    all[clipFingerprint(f)] = { text: tr.text, segments: tr.segments, at: Date.now() };
+    const keys = Object.keys(all);
+    if (keys.length > 24) { keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0)); keys.slice(0, keys.length - 24).forEach(k => delete all[k]); }
+    localStorage.setItem(TR_CACHE_KEY, JSON.stringify(all));
+  } catch (e) {}
 }
 
 /* ───────── كشف الكلام من الصوت نفسه ─────────
