@@ -323,3 +323,82 @@ details:not([open]) > *:not(summary){display:none !important}
   border-radius:12px;padding:10px 12px;font-weight:600;line-height:1.5
 }
 #export-silent{opacity:.92}
+
+/* ───────── هوية لقطة: أخضر وأصفر، Changa للعناوين، Plex للنص، وشرائط أكسنت ───────── */
+:root{
+  --r-card:22px;
+  --r-btn:14px;
+  --shadow:0 10px 30px rgba(0,0,0,.28);
+}
+body{
+  background:
+    radial-gradient(1100px 620px at 85% -8%, #07653F 0%, transparent 62%),
+    radial-gradient(820px 520px at -12% 18%, #04543A 0%, transparent 58%),
+    var(--green);
+}
+h1{
+  font-family:Changa,"IBM Plex Sans Arabic",sans-serif;
+  font-size:clamp(24px,6.4vw,32px);font-weight:800;letter-spacing:-.4px;line-height:1.22;
+  margin:0 0 4px;position:relative;padding-top:14px;
+}
+h1::before{
+  content:"";position:absolute;top:0;right:0;width:44px;height:5px;border-radius:3px;background:var(--yellow);
+}
+h2{font-family:Changa,sans-serif;font-weight:700;letter-spacing:-.2px}
+.lead{font-size:15.5px;line-height:1.65;color:#D6CDB4}
+.brand b{font-size:26px;letter-spacing:0}
+.brand .latin{letter-spacing:.3em}
+
+/* الأسطح: كروت واضحة بدل مستطيلات مائعة */
+.chat,.tpl-strip,#extras,#silence-box,.stagewrap{
+  border-radius:var(--r-card);
+}
+.chat{background:rgba(0,0,0,.26);border:1px solid var(--line);box-shadow:var(--shadow)}
+#extras,#silence-box{
+  background:rgba(0,0,0,.20);border:1px solid var(--line);padding:14px;box-shadow:var(--shadow)
+}
+
+/* الأزرار: مقاس إصبع، وشكل مستدير مستطيل زي هويته */
+.btn{border-radius:var(--r-btn);padding:13px 20px;font-size:15.5px;font-weight:700;
+  font-family:Changa,"IBM Plex Sans Arabic",sans-serif;letter-spacing:0}
+.btn.primary{background:var(--yellow);color:#04301F;box-shadow:0 6px 18px rgba(254,199,0,.22)}
+.btn.primary.big{padding:16px 22px;font-size:17px;width:100%}
+.btn.ghost{border-color:rgba(254,199,0,.38);background:rgba(254,199,0,.05)}
+.btn.ghost:active{background:rgba(254,199,0,.14)}
+
+/* الحقول */
+.field>span{font-size:13.5px;letter-spacing:.2px;color:#FFD34D}
+textarea,input,select{border-radius:14px;background:rgba(0,0,0,.28);font-size:15.5px}
+textarea{min-height:132px}
+
+/* شريط الخطوات */
+.steps{gap:6px;padding:8px 14px}
+.step{border-radius:12px;padding:9px 4px;font-weight:600}
+.step.is-on{border-radius:12px;box-shadow:0 4px 14px rgba(254,199,0,.22)}
+
+/* شريط القوالب */
+.tpl{border-radius:16px}
+.tpl.is-on{box-shadow:0 0 0 2px var(--yellow), 0 8px 22px rgba(0,0,0,.35)}
+
+/* إطار المعاينة */
+.stagewrap{background:rgba(0,0,0,.28);border:1px solid var(--line);padding:8px;box-shadow:var(--shadow)}
+#stage{border-radius:16px}
+
+/* الموبايل الصغير ٣٦٠ */
+@media (max-width:380px){
+  h1{font-size:22px}
+  .lead{font-size:14.5px}
+  .btn{font-size:14.5px;padding:12px 16px}
+  .btn.primary.big{font-size:16px}
+  .step{font-size:12px}
+}
+
+/* ذيل الصفحة: مفيش فراغ أخضر في الآخر */
+body{min-height:100vh;display:flex;flex-direction:column}
+main{flex:1 0 auto;padding-bottom:18px}
+footer{
+  margin-top:auto;padding:18px 18px 26px;text-align:center;
+  color:rgba(255,246,223,.62);font-size:12.5px;line-height:1.7;
+  border-top:1px solid rgba(254,199,0,.16);background:rgba(0,0,0,.16)
+}
+footer b{color:var(--yellow);font-family:Changa,sans-serif;font-weight:700}
