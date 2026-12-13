@@ -1,15 +1,15 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131905';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131905';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131905';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131905';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131905';
-import { probeAudio, describeAudio } from './probe.js?v=202612131905';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131905';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131905';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131905';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131905';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131915';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131915';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131915';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131915';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131915';
+import { probeAudio, describeAudio } from './probe.js?v=202612131915';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131915';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131915';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131915';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131915';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -271,6 +271,16 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     if (msg) {
       msg.className = 'msg err';
       msg.textContent = why + (err && err.clipCodec ? ' مش مطلوب منك تحوّله بنفسك — بنجهّز تحويل تلقائي للملفات دي على السيرفر.' : '');
+      /* المقطع محفوظ: زرار واحد يكمّل من نفس الملف بدل ما يكتب كلامه بإيده */
+      if (/مزحومة|حاول تاني/.test(why) && !msg.querySelector('button')) {
+        const again = document.createElement('button');
+        again.type = 'button'; again.className = 'btn'; again.style.marginTop = '10px';
+        again.textContent = 'حاول تاني';
+        again.onclick = () => {
+          try { const dt = new DataTransfer(); dt.items.add(f); vidIn2.files = dt.files; vidIn2.dispatchEvent(new Event('change')); } catch (e3) {}
+        };
+        msg.appendChild(again);
+      }
     }
     // إطار واضح بدل الشاشة السودة
     if ($('t-all')) $('t-all').textContent = '—';
