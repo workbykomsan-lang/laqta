@@ -1,16 +1,16 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131950';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131950';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131950';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131950';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131950';
-import { probeAudio, describeAudio } from './probe.js?v=202612131950';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131950';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131950';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131950';
-import { probeDevice, probeLine } from './hevc.js?v=202612131950';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131950';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131955';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131955';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131955';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131955';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131955';
+import { probeAudio, describeAudio } from './probe.js?v=202612131955';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131955';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131955';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131955';
+import { probeDevice, probeLine } from './hevc.js?v=202612131955';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131955';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
