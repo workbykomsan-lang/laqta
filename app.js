@@ -1,16 +1,18 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131955';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131955';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131955';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131955';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131955';
-import { probeAudio, describeAudio } from './probe.js?v=202612131955';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131955';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131955';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131955';
-import { probeDevice, probeLine } from './hevc.js?v=202612131955';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131955';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612132000';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612132000';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612132000';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612132000';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612132000';
+import { probeAudio, describeAudio } from './probe.js?v=202612132000';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612132000';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612132000';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612132000';
+import { probeDevice, probeLine } from './hevc.js?v=202612132000';
+import { demuxMp4 } from './mp4demux.js?v=202612132000';
+import { VideoFrames } from './videodecode.js?v=202612132000';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612132000';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -182,7 +184,35 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   const box = $('foot-box'); if (box) box.open = true;
   try {
     SL.set(0.12, 'بنفتح الفيديو…');
-    const loaded = await loadFootage(f, URL.createObjectURL(f), 0);
+    let loaded = await loadFootage(f, URL.createObjectURL(f), 0);
+    /* المتصفح مش قادر يفتح الفيديو؟ لو الجهاز عنده فك الفيديو ده، بنفكه إحنا
+       عبر WebCodecs وبنغذّي نفس مسار الرسم بكادر (canvas) — التصدير ما بيتغيرش. */
+    const forceDecoder = /[?&]frame=1/.test(location.search);
+    if (forceDecoder || !loaded || !loaded.ok) {
+      const probe = await probeDevice(f);
+      state.devProbe = probe;
+      try { console.log('[laqta probe]', JSON.stringify(probe)); } catch (e) {}
+      if (probe.webcodecs) {
+        SL.set(0.2, 'بنفك الفيديو على الجهاز…');
+        const buf = new Uint8Array(await f.arrayBuffer());
+        const info = demuxMp4(buf);
+        const src = new VideoFrames(buf, info);
+        await src.open();
+        const cv = document.createElement('canvas');
+        cv.width = info.width || 1080; cv.height = info.height || 1920;
+        const ccx = cv.getContext('2d', { alpha: false });
+        state.frameSrc = src;
+        state.video = cv;
+        state.paintAt = async (t) => {
+          const fr = await src.frameFor(t);
+          if (fr) ccx.drawImage(fr, 0, 0, cv.width, cv.height);
+          if (SL.el && !SL.el.hidden) SL.set(null, 'بنفك الفيديو… ' + t.toFixed(1) + ' من ' + (info.duration || 0).toFixed(1) + ' ث');
+        };
+        await state.paintAt(Math.min(0.2, (info.duration || 1) / 2));
+        loaded = { ok: true, duration: info.duration, decoded: true };
+        state.footageBroken = false;
+      }
+    }
     /* الصوت بيتفك قبل أي حاجة تانية: القص والكابشن الاتنين بيعتمدوا عليه،
        ولما كان بيفك في الخلفية كان الريل بيتبني قبل ما الصوت يجهز — ده سبب «القص العشوائي». */
     const dec = await decodeClipAudio(f, p => SL.set(0.13 + 0.12 * p, 'بنفك صوت الفيديو…')).catch(() => null);
@@ -1869,7 +1899,7 @@ $('export').addEventListener('click', async () => {
       }
     }
 
-    const res = await exportVideo(state.spec, { video: state.video, audio, audioPcm: state.voice, audioSampleRate: 24000, cuts: state.spec.footage && state.spec.footage.cuts || null }, {
+    const res = await exportVideo(state.spec, { video: state.paintAt ? null : state.video, paintAt: state.paintAt || null, frameCanvas: state.paintAt ? state.video : null, audio, audioPcm: state.voice, audioSampleRate: 24000, cuts: state.spec.footage && state.spec.footage.cuts || null }, {
       onProgress: (f, label) => {
         $('bar').style.width = Math.round(f * 100) + '%';
         $('export-msg').textContent = label + ' — ' + Math.round(f * 100) + '%';
