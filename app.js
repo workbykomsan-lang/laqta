@@ -1,17 +1,28 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, applyMotionBrief } from './spec.js?v=202612122500';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131730';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131940';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131940';
 import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612122500';
 import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612122500';
 import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612122500';
 import { probeAudio, describeAudio } from './probe.js?v=202612122500';
 import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612122500';
 import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612122500';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131730';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131940';
 import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612122500';
 
 const $ = id => document.getElementById(id);
+/* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
+const PREVIEW_W = 606, PREVIEW_H = 1078;
+(function initPreviewCanvas(){
+  const c = document.getElementById('stage');
+  if (!c) return;
+  c.width = PREVIEW_W; c.height = PREVIEW_H;
+})();
+const previewScale = () => {
+  const c = document.getElementById('stage');
+  return c && c.width ? c.width / 1080 : 1;
+};
 
 /* ── شريط تقدّم جوه إطار المعاينة: شكل واحد لكل العمليات الطويلة ──
    النسبة دايمًا من الشغل الحقيقي (بايتات مقروءة، أجزاء اتسمعت، إطارات اتعملت)،
@@ -171,8 +182,11 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
   try {
     SL.set(0.12, 'بنفتح الفيديو…');
     const loaded = await loadFootage(f, URL.createObjectURL(f), 0);
-    decodeClipAudio(f, p => SL.set(0.13 + 0.12 * p, 'بنفك صوت الفيديو…'))
-      .then(r => { if (r && r.buf) { state.clipAudio = r; SL.set(0.26, 'بسمع كلامك…'); } }).catch(() => {});
+    /* الصوت بيتفك قبل أي حاجة تانية: القص والكابشن الاتنين بيعتمدوا عليه،
+       ولما كان بيفك في الخلفية كان الريل بيتبني قبل ما الصوت يجهز — ده سبب «القص العشوائي». */
+    const dec = await decodeClipAudio(f, p => SL.set(0.13 + 0.12 * p, 'بنفك صوت الفيديو…')).catch(() => null);
+    if (dec && dec.buf) state.clipAudio = dec;
+    SL.set(0.26, 'بسمع كلامك…');
     // نعرض الإطار اللي عند بداية المعاينة، مش أول إطار في الملف
     if (loaded && loaded.ok) { state.t = Math.max(state.t, 0.35); seekPreviewTo(state.t); }
     // الملف بيتفتح بس المتصفح مش قادر يرسم فريم (HEVC مثلًا): نفس المسار الصريح
@@ -200,6 +214,13 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     SL.set(0.87, 'بنقص السكتات…');
     const clipDur = loaded.duration > 0.5 ? Math.min(90, loaded.duration) : 0;
     const sr0 = state.clipAudio && state.clipAudio.buf ? state.clipAudio.buf.sampleRate : 0;
+    // نضبط حدود الكلام من الصوت نفسه قبل ما نبني الكابشن
+    if (sr0 && state.clipAudio && state.clipAudio.buf) {
+      const ch0 = state.clipAudio.buf.numberOfChannels;
+      const mono0 = new Float32Array(state.clipAudio.buf.length);
+      for (let c = 0; c < ch0; c++) { const d = state.clipAudio.buf.getChannelData(c); for (let i = 0; i < mono0.length; i++) mono0[i] += d[i] / ch0; }
+      state.speechSegs = refineSegsWithVad(state.speechSegs, mono0, sr0);
+    }
     let segsForSpec = state.speechSegs;
     state.cutInfo = null;
     if (clipDur && sr0) {
@@ -210,7 +231,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
         segsForSpec = mapSegsToCut(state.speechSegs, c.kept);
       }
     }
-    state.spec = specFromSegments(segsForSpec.length ? segsForSpec : tr.segments, { mood: state.mood });
+    state.spec = specFromSpeech(segsForSpec.length ? segsForSpec : tr.segments, { mood: state.mood, maxWords: 7, minScene: 0.6 });
     // المقطع هو أساس الريل: نخلّي المواصفات تعرف إن الفيديو مرفوع (وإلا الصوت يضيع)
     state.spec.footage.src = 'upload';
     lockVoiceForUpload(true);
@@ -240,7 +261,7 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
     const why = err && err.message ? err.message : 'مش قادر أقرا الفيديو ده.';
     if (msg) {
       msg.className = 'msg err';
-      msg.textContent = why + ' مش مطلوب منك تحوّله بنفسك — بنجهّز تحويل تلقائي للملفات دي على السيرفر.';
+      msg.textContent = why + (err && err.clipCodec ? ' مش مطلوب منك تحوّله بنفسك — بنجهّز تحويل تلقائي للملفات دي على السيرفر.' : '');
     }
     // إطار واضح بدل الشاشة السودة
     if ($('t-all')) $('t-all').textContent = '—';
@@ -336,6 +357,54 @@ async function transcribeClip(file, sayRaw, onBar){
   } finally {
     clearInterval(tick);
   }
+}
+
+/* ───────── كشف الكلام من الصوت نفسه ─────────
+   بنحسب طاقة الصوت في نوافذ ٢٠ مللي، وبنعرف بداية ونهاية كل كلام.
+   ده اللي بيضبط حدود الكابشن وحدود القص، بدل ما نصدّق توقيتات الموديل. */
+function speechOnsets(pcm, sr){
+  const win = Math.max(1, Math.round(sr * 0.02));
+  const n = Math.floor(pcm.length / win);
+  const env = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let j = 0; j < win; j++) { const v = pcm[i * win + j] || 0; sum += v * v; }
+    env[i] = Math.sqrt(sum / win);
+  }
+  const sorted = Array.from(env).sort((a, b) => a - b);
+  const floor = sorted[Math.floor(n * 0.15)] || 0.0005;
+  const loud = sorted[Math.floor(n * 0.95)] || 0.02;
+  const thr = Math.max(floor * 2.2, loud * 0.07);
+  const blocks = [];
+  let start = -1, gap = 0;
+  for (let i = 0; i < n; i++) {
+    if (env[i] > thr) {
+      if (start < 0) start = i;
+      gap = 0;
+    } else if (start >= 0) {
+      gap++;
+      if (gap >= 8) { blocks.push([start * win / sr, (i - gap + 1) * win / sr]); start = -1; gap = 0; }
+    }
+  }
+  if (start >= 0) blocks.push([start * win / sr, n * win / sr]);
+  return blocks;
+}
+/* بنلزّق حدود كل مقطع على أقرب بداية/نهاية كلام حقيقية جوه ±٠٫٦ ثانية */
+function refineSegsWithVad(segs, pcm, sr){
+  if (!pcm || !pcm.length || !segs || !segs.length) return segs;
+  const blocks = speechOnsets(pcm, sr);
+  if (!blocks.length) return segs;
+  const snap = (t, edge) => {
+    let best = t, bestD = 0.6;
+    for (const b of blocks) {
+      const cand = edge === 'start' ? b[0] : b[1];
+      const d = Math.abs(cand - t);
+      if (d < bestD) { bestD = d; best = cand; }
+    }
+    return best;
+  };
+  return segs.map(sg => ({ ...sg, t0: +snap(sg.t0, 'start').toFixed(3), t1: +snap(sg.t1, 'end').toFixed(3) }))
+    .map(sg => (sg.t1 > sg.t0 ? sg : null)).filter(Boolean);
 }
 
 /* فيديو → كلام → ريل. كل خطوة بتقول اللي بيحصل، وأي فشل بيطلع برسالة عربية واضحة. */
@@ -799,7 +868,7 @@ function drawAt(t){
   if (!state.spec) return;
   const tt = Math.min(Math.max(0, t), Math.max(0, state.spec.meta.duration - 0.001));
   state.t = tt;
-  drawFrame(sctx, state.spec, tt, { video: state.video });
+  drawFrame(sctx, state.spec, tt, { video: state.video, scale: previewScale() });
   $('t-now').textContent = (Number(state.spec && state.spec.meta && state.spec.meta.duration) || 0) > 0 ? tt.toFixed(1) : '0.0';
   // شريط الزمن نسبة من طول الريل (كان بيقيس أول ثانية بس)
   const dur = Math.max(0.001, state.spec.meta.duration || 0);
@@ -1149,9 +1218,11 @@ function buildCut(buf, sr, segs, total, opts, onProg){
   const ch = buf.numberOfChannels;
   const mono = new Float32Array(buf.length);
   for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < buf.length; i++) mono[i] += d[i] / ch; }
-  let r = null;
-  if (segs && segs.length > 1) { r = cutFromSpeech(segs, total, opts); r.source = 'asr'; }
-  if (!r || !r.cuts.length) { r = analyzeSilences(mono, sr, opts, onProg); r.source = 'energy'; }
+  /* القص من الصوت نفسه: أي سكتة ≥ ٠٫٣ ثانية تتقص، بنحشو ٠٫١٢ ثانية حوالين الكلام
+     فمفيش أكتر من ٠٫٢٤ ثانية سكوت بتفضل في أي فجوة. */
+  const vadOpts = { minPause: 0.3, keep: 0.12, thresh: (opts && opts.thresh) || undefined };
+  let r = analyzeSilences(mono, sr, vadOpts, onProg);
+  r.source = 'energy';
   if (!r.cuts.length) return null;
   r.pcm = cutPcm(mono, sr, r.kept);
   return r;
@@ -1509,7 +1580,7 @@ async function rebuildReel(onProg){
   } else {
     state.clipCut = null; state.cutInfo = null;
   }
-  state.spec = specFromSegments(segs.length ? segs : state.speechSegs, { mood: state.mood });
+  state.spec = specFromSpeech(segs.length ? segs : state.speechSegs, { mood: state.mood, maxWords: 7, minScene: 0.6 });
   state.spec.footage.src = 'upload';
   state.spec.meta.duration = c ? +c.out.toFixed(3) : +total.toFixed(3);
   if (c) state.spec.footage.cuts = c.kept;
