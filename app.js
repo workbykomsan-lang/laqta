@@ -1,15 +1,15 @@
 /* app.js — واجهة لقطة: سكريبت ← شات ← مواصفات ← ريل. */
 
-import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131925';
-import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131925';
-import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131925';
-import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131925';
-import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131925';
-import { probeAudio, describeAudio } from './probe.js?v=202612131925';
-import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131925';
-import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131925';
-import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131925';
-import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131925';
+import { parseScript, applyCommand, normalize, summarize, segment, words, VERSION, specFromSegments, specFromSpeech, applyMotionBrief } from './spec.js?v=202612131935';
+import { drawFrame, ensureFonts, W, H } from './render.js?v=202612131935';
+import { exportVideo, exportPNG, supportsWebCodecs } from './exporter.js?v=202612131935';
+import { analyzeWithModel, validateSpec, deviceId, synthVoice, transcribeAudio } from './llm.js?v=202612131935';
+import { audioFromFile, wavBase64, MAX_SECONDS, CHUNK_SECONDS, captureFromVideoElement, reencodeClip, decodeClipAudio } from './transcribe.js?v=202612131935';
+import { probeAudio, describeAudio } from './probe.js?v=202612131935';
+import { analyzeSilences, cutPcm, remapTime } from './silence.js?v=202612131935';
+import { denoise, noiseFloorDb, speechDb } from './denoise.js?v=202612131935';
+import { THEME_ORDER, THEMES, themeById, themeToSpec } from './themes.js?v=202612131935';
+import { pcmToFloat, splitBySilence, retimeToVoice, buildTrack, encodeTrack, toWav } from './voice.js?v=202612131935';
 
 const $ = id => document.getElementById(id);
 /* المعاينة بتترسم بدقة ٦٠٦×١٠٧٨ (نص الإحداثيات) والتصدير بيفضل ١٠٨٠×١٩٢٠ */
@@ -213,7 +213,10 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
       SL.set(0.85, 'بسمع كلامك…');
       if (msg) msg.textContent = 'بسمع كلامك… (نفس الملف اتسمع قبل كده، بنستخدم نفس النص)';
     } else {
-      tr = await transcribeClip(f, t => { if (msg) msg.textContent = t; SL.set(null, t); drawClipStill(); },
+      tr = await transcribeClip(f, t => {
+        if (msg) msg.textContent = t; SL.set(null, t); drawClipStill();
+        if (/بحاول تاني/.test(t)) { try { SL.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e6) {} }
+      },
         p => { if (bar) bar.style.width = Math.round(p * 100) + '%'; SL.set(0.27 + 0.58 * p, 'بسمع كلامك…'); });
       putCachedTranscript(f, tr);
     }
@@ -287,6 +290,8 @@ if (vidIn2) vidIn2.addEventListener('change', async e => {
             SL.el.hidden = false; SL.el.classList.remove('is-done'); SL.el.classList.add('is-err');
             SL.set(null, why);
             if (!SL.el.querySelector('button')) SL.el.appendChild(again);
+            /* الرسالة والزرار لازم يبقوا في الشاشة، مش تحت الطية */
+            try { SL.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e5) {}
           } else msg.appendChild(again);
         } catch (e4) { msg.appendChild(again); }
       }
